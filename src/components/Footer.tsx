@@ -1,4 +1,5 @@
-import { Lock, LogOut, SlidersHorizontal } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { LayoutDashboard, Lock, LogOut } from 'lucide-react';
 import { CustomPage, SocialLinks } from '../data/siteData';
 import { SocialIcons } from './SocialIcons';
 
@@ -10,10 +11,7 @@ interface FooterProps {
   customPages: CustomPage[];
   isOwner: boolean;
   ownerEmail: string | null;
-  onSelectPage: (pageId: string, anchor?: string) => void;
   onConfigureSocials: () => void;
-  onOpenContentStudio: () => void;
-  onOpenOwnerAuth: () => void;
   onSignOutOwner: () => void;
   onOpenPrivacy: () => void;
   onOpenSitemap: () => void;
@@ -27,28 +25,18 @@ export function Footer({
   customPages,
   isOwner,
   ownerEmail,
-  onSelectPage,
   onConfigureSocials,
-  onOpenContentStudio,
-  onOpenOwnerAuth,
   onSignOutOwner,
   onOpenPrivacy,
   onOpenSitemap,
 }: FooterProps) {
   return (
-    <footer className="bg-white dark:bg-[#060E1F] border-t border-[#E8EDF4] dark:border-slate-800/80 py-12 lg:py-14 transition-colors">
+    <footer className="bg-white dark:bg-[#071021] border-t border-slate-200/90 dark:border-slate-800/80 py-12 lg:py-14 transition-colors">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-10">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
           {/* Left: Monogram + Statement */}
           <div className="md:col-span-5 space-y-4">
-            <a
-              href="#home"
-              onClick={(e) => {
-                e.preventDefault();
-                onSelectPage('home', '#home');
-              }}
-              className="inline-flex items-center gap-3"
-            >
+            <Link to="/" className="inline-flex items-center gap-3">
               <span
                 aria-hidden="true"
                 className="w-8 h-8 rounded-lg bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)] text-white flex items-center justify-center font-bold text-sm"
@@ -58,9 +46,9 @@ export function Footer({
               <span className="text-base font-bold tracking-tight text-[var(--brand-primary)] dark:text-white">
                 {name}
               </span>
-            </a>
+            </Link>
 
-            <p className="text-sm text-[#64748B] dark:text-slate-300 leading-relaxed max-w-md">
+            <p className="text-sm text-[#687386] dark:text-slate-300 leading-relaxed max-w-md">
               {brandStatement}
             </p>
 
@@ -69,49 +57,46 @@ export function Footer({
             </p>
           </div>
 
-          {/* Center: Navigation & Custom Pages */}
+          {/* Center: Multi-Page Navigation */}
           <div className="md:col-span-4 space-y-3">
             <div className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
-              Navigation
+              Explore Platform
             </div>
-            <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm text-[#64748B] dark:text-slate-300">
+            <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm text-[#687386] dark:text-slate-300">
               {[
-                { label: 'Home', href: '#home' },
-                { label: 'About', href: '#about' },
-                { label: 'Portfolio', href: '#portfolio' },
-                { label: 'Services', href: '#services' },
-                { label: 'Learning', href: '#learning' },
-                { label: 'Insights', href: '#insights' },
-                { label: 'Resources', href: '#resources' },
-                { label: 'Contact', href: '#contact' },
+                { label: 'Home', to: '/' },
+                { label: 'About Me', to: '/about' },
+                { label: 'Portfolio', to: '/portfolio' },
+                { label: 'Loksewa Prep', to: '/loksewa' },
+                { label: 'NRB & Banking', to: '/nrb' },
+                { label: 'Knowledge Hub', to: '/knowledge' },
+                { label: 'Blog', to: '/blog' },
+                { label: 'Study Resources', to: '/resources' },
+                { label: 'MCQ Practice', to: '/quiz' },
+                { label: 'Contact', to: '/contact' },
               ].map((item) => (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onSelectPage('home', item.href);
-                  }}
+                <Link
+                  key={item.to}
+                  to={item.to}
                   className="hover:text-[var(--brand-accent)] transition-colors"
                 >
                   {item.label}
-                </a>
+                </Link>
               ))}
 
               {customPages.map((page) => (
-                <button
+                <Link
                   key={page.id}
-                  type="button"
-                  onClick={() => onSelectPage(page.id)}
-                  className="text-left hover:text-[var(--brand-accent)] transition-colors truncate"
+                  to={`/page/${page.id}`}
+                  className="hover:text-[var(--brand-accent)] transition-colors truncate"
                 >
                   {page.navLabel || page.title}
-                </button>
+                </Link>
               ))}
             </div>
           </div>
 
-          {/* Right: Socials & Owner Controls */}
+          {/* Right: Connect & Admin */}
           <div className="md:col-span-3 space-y-4">
             <div className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
               Connect
@@ -122,21 +107,20 @@ export function Footer({
               onConfigureSocials={onConfigureSocials}
             />
             {isOwner && (
-              <button
-                type="button"
-                onClick={onOpenContentStudio}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] dark:text-slate-300 hover:text-[var(--brand-accent)] dark:hover:text-blue-400 transition-colors pt-1"
+              <Link
+                to="/admin/dashboard"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--brand-accent)] dark:text-blue-400 hover:underline transition-colors pt-1"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Customize Theme, Pages &amp; Content</span>
-              </button>
+                <LayoutDashboard className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Open Admin Dashboard</span>
+              </Link>
             )}
           </div>
         </div>
 
-        <div className="pt-6 border-t border-[#E8EDF4] dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#64748B] dark:text-slate-400">
+        <div className="pt-6 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#687386] dark:text-slate-400">
           <div className="tabular-nums">
-            © {new Date().getFullYear()} {name}. All rights reserved.
+            © {new Date().getFullYear()} {name} · rishiramthapa.com.np
           </div>
 
           <div className="flex flex-wrap items-center gap-5">
@@ -165,14 +149,13 @@ export function Footer({
                 <span>Sign Out ({ownerEmail})</span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={onOpenOwnerAuth}
-                className="inline-flex items-center gap-1 text-[#64748B]/80 hover:text-[var(--brand-primary)] dark:text-slate-500 dark:hover:text-white transition-colors"
+              <Link
+                to="/admin/login"
+                className="inline-flex items-center gap-1 text-[#687386]/80 hover:text-[var(--brand-primary)] dark:text-slate-500 dark:hover:text-white transition-colors"
               >
                 <Lock className="w-3 h-3" aria-hidden="true" />
-                <span>Owner Login</span>
-              </button>
+                <span>Admin Login</span>
+              </Link>
             )}
           </div>
         </div>

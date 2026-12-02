@@ -1,4 +1,5 @@
 import { ChangeEvent, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { Download, FileText, Trash2, Upload, X } from 'lucide-react';
 
 interface CvModalProps {
@@ -107,8 +108,8 @@ export function CvModal({
               </div>
               <p className="text-xs text-[#64748B] dark:text-slate-400 leading-relaxed">
                 {isOwner
-                  ? 'Upload your official PDF resume here so visitors can download your verified CV directly from the navigation bar.'
-                  : `The latest verified Curriculum Vitae for ${name} has not been published yet. Please check back later or reach out via the contact form.`}
+                  ? 'Upload your official PDF resume here so visitors can download your verified CV directly from the About page.'
+                  : `The latest verified Curriculum Vitae for ${name} has not been published yet. Please check back later or reach out via the contact page.`}
               </p>
             </div>
           )}
@@ -200,38 +201,38 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
           {mode === 'privacy' ? (
             <>
               <p>
-                This personal portfolio website for <strong className="text-[#0B1933] dark:text-white">{name}</strong> does
+                This personal platform for <strong className="text-[#0B1933] dark:text-white">{name}</strong> does
                 not run third-party advertising trackers or sell visitor data.
               </p>
               <p>
-                Public visitors browse this site in read-only mode. Content updates, theme
-                changes, and media uploads are restricted strictly to the verified site owner via
-                Google authentication and Firebase security rules.
+                Public visitors browse all portfolio, knowledge, and quiz resources in read-only mode. Content updates, theme changes, and media uploads are restricted strictly to the verified site owner via Google authentication and Firebase security rules.
               </p>
               <p>
-                Messages entered into the contact form are validated client-side for direct
-                communication inquiries.
+                Inquiries submitted through the contact page are delivered directly to the site owner’s private Firestore inbox for response.
               </p>
             </>
           ) : (
-            <ul className="space-y-2.5">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {[
-                { label: 'Home & Introduction', href: '#home' },
-                { label: 'Featured Works (Portfolio)', href: '#portfolio' },
-                { label: 'About Me & Education Goals', href: '#about' },
-                { label: 'Learning Beyond Design', href: '#learning' },
-                { label: 'Banking Tayari Nepal Initiative', href: '#learning' },
-                { label: 'Insights & Perspectives (Articles)', href: '#insights' },
-                { label: 'Contact & Social Channels', href: '#contact' },
+                { label: 'Home & Overview', to: '/' },
+                { label: 'About Me & CV', to: '/about' },
+                { label: 'Creative Portfolio', to: '/portfolio' },
+                { label: 'Loksewa Preparation', to: '/loksewa' },
+                { label: 'NRB & Banking', to: '/nrb' },
+                { label: 'Knowledge Hub', to: '/knowledge' },
+                { label: 'Blog & Publications', to: '/blog' },
+                { label: 'Study Resources', to: '/resources' },
+                { label: 'MCQ Practice', to: '/quiz' },
+                { label: 'Contact', to: '/contact' },
               ].map((link) => (
-                <li key={link.label}>
-                  <a
-                    href={link.href}
+                <li key={link.to}>
+                  <Link
+                    to={link.to}
                     onClick={onClose}
-                    className="font-medium text-[#1769E8] hover:underline"
+                    className="font-medium text-[#2864D8] hover:underline"
                   >
                     {link.label}
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>

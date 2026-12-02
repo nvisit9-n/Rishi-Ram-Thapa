@@ -1,15 +1,29 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
 import { User, onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
+import { ArrowLeft } from 'lucide-react';
 import {
-  ArticleItem,
   DEFAULT_SITE_DATA,
   IMAGE_RATIO_VALUES,
-  LearningTrack,
   PortfolioProject,
   PortfolioSiteData,
 } from './data/siteData';
+import {
+  CmsArticle,
+  ContactInquiry,
+  DEFAULT_CMS_ARTICLES,
+  DEFAULT_LOKSEWA_NOTES,
+  DEFAULT_MCQS,
+  DEFAULT_NRB_NOTES,
+  DEFAULT_STUDY_RESOURCES,
+  LoksewaNote,
+  McqQuestion,
+  NrbNote,
+  StudyResource,
+  slugifyText,
+} from './data/knowledgeDefaults';
 import {
   OperationType,
   auth,
@@ -28,25 +42,34 @@ import {
   saveSiteDataToFirestore,
   seedMediaCacheFromStorage,
 } from './services/portfolioSync';
-import { CORPORATE_EASE } from './components/MotionPrimitives';
+import {
+  COLLECTIONS,
+  deleteCollectionDoc,
+  subscribeArticlesCollection,
+  subscribeContactMessages,
+  subscribeLoksewaCollection,
+  subscribeMcqsCollection,
+  subscribeNrbCollection,
+  subscribeProjectsCollection,
+  subscribeResourcesCollection,
+  upsertProjectRecord,
+} from './services/cmsSync';
 import { Navbar } from './components/Navbar';
-import { HeroSection } from './components/HeroSection';
-import { HighlightsStrip } from './components/HighlightsStrip';
-import { PortfolioSection } from './components/PortfolioSection';
-import { ServicesSection } from './components/ServicesSection';
-import { AboutSection } from './components/AboutSection';
-import { LearningSection } from './components/LearningSection';
-import { InitiativeSection } from './components/InitiativeSection';
-import { InsightsSection } from './components/InsightsSection';
-import { SkillsSection } from './components/SkillsSection';
-import { FilesVaultSection } from './components/FilesVaultSection';
-import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { CustomPageView } from './components/CustomPageView';
 import { ProjectDetailModal } from './components/ProjectDetailModal';
-import { ArticleDetailModal } from './components/ArticleDetailModal';
-import { LearningDetailModal } from './components/LearningDetailModal';
 import { CvModal, InfoModal } from './components/UtilityModals';
+import { HomePage } from './pages/HomePage';
+import { AboutPage } from './pages/AboutPage';
+import { PortfolioPage } from './pages/PortfolioPage';
+import { LoksewaPage } from './pages/LoksewaPage';
+import { NrbBankingPage } from './pages/NrbBankingPage';
+import { ArticleReaderPage, PublicationsHubPage } from './pages/KnowledgeBlogPages';
+import { ResourcesPage } from './pages/ResourcesPage';
+import { QuizPage } from './pages/QuizPage';
+import { ContactPage } from './pages/ContactPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import type { EditorTab } from './components/ContentStudioModal';
 import type { CropShape } from './components/ImageEditorModal';
 
@@ -55,9 +78,6 @@ const ContentStudioModal = lazy(() =>
 );
 const ImageEditorModal = lazy(() =>
   import('./components/ImageEditorModal').then((m) => ({ default: m.ImageEditorModal }))
-);
-const OwnerAuthModal = lazy(() =>
-  import('./components/OwnerAuthModal').then((m) => ({ default: m.OwnerAuthModal }))
 );
 
 const LEGACY_STORAGE_KEY = 'rishi_ram_thapa_dynamic_v2';
@@ -92,7 +112,6 @@ function savePublicCache(data: PortfolioSiteData): void {
   try {
     localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(data));
   } catch {
-    // If CV or Resource Vault files exceed localStorage 5MB quota, persist trimmed copy keeping portrait & text instant
     try {
       const trimmed: PortfolioSiteData = {
         ...data,
@@ -118,15 +137,104 @@ function loadLegacyLocalDraft(): PortfolioSiteData | null {
   return null;
 }
 
+function CustomPageRoute({
+  siteData,
+  isOwner,
+  onEditPage,
+  onDeletePage,
+}: {
+  siteData: PortfolioSiteData;
+  isOwner: boolean;
+  onEditPage: () => void;
+  onDeletePage: (pageId: string) => void;
+}) {
+  const { pageId } = useParams<{ pageId: string }>();
+  const navigate = useNavigate();
+  const page = siteData.customPages.find((p) => p.id === pageId);
+
+  if (!page) {
+    return (
+      <div className="max-w-3xl mx-auto px-5 sm:px-8 py-24 text-center space-y-4">
+        <h1 className="text-2xl font-bold text-[var(--brand-primary)] dark:text-white">
+          Page Not Found
+        </h1>
+        <p className="text-sm text-[#687386] dark:text-slate-400">
+          The requested page does not exist or may have been removed.
+        </p>
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[var(--brand-accent)] rounded-md"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Back to Home</span>
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <CustomPageView
+      page={page}
+      isOwner={isOwner}
+      onBackHome={() => navigate('/')}
+      onEditPage={onEditPage}
+      onDeletePage={(id) => {
+        onDeletePage(id);
+        navigate('/');
+      }}
+    />
+  );
+}
+
+function NotFoundView() {
+  return (
+    <div className="max-w-3xl mx-auto px-5 sm:px-8 py-24 text-center space-y-5">
+      <div className="text-xs font-mono text-[var(--brand-accent)]">404 · Not Found</div>
+      <h1 className="text-3xl sm:text-4xl font-extrabold text-[var(--brand-primary)] dark:text-white">
+        This page could not be found.
+      </h1>
+      <p className="text-sm sm:text-base text-[#687386] dark:text-slate-400">
+        Explore the creative portfolio, Loksewa preparation notes, or latest publications below.
+      </p>
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[var(--brand-accent)] rounded-md"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Return Home</span>
+        </Link>
+        <Link
+          to="/blog"
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-[var(--brand-primary)] dark:text-white border border-slate-300 dark:border-slate-700 rounded-md"
+        >
+          <span>Browse Publications</span>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [siteData, setSiteData] = useState<PortfolioSiteData>(
     () => loadInitialPublicCache() ?? DEFAULT_SITE_DATA
   );
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
-  const [ownerAuthOpen, setOwnerAuthOpen] = useState<boolean>(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [isPortraitLoading, setIsPortraitLoading] = useState<boolean>(false);
+
+  // Normalized multi-collection CMS state (null = collection not yet seeded in Firestore)
+  const [firestoreProjects, setFirestoreProjects] = useState<PortfolioProject[] | null>(null);
+  const [firestoreArticles, setFirestoreArticles] = useState<CmsArticle[] | null>(null);
+  const [firestoreLoksewa, setFirestoreLoksewa] = useState<LoksewaNote[] | null>(null);
+  const [firestoreNrb, setFirestoreNrb] = useState<NrbNote[] | null>(null);
+  const [firestoreResources, setFirestoreResources] = useState<StudyResource[] | null>(null);
+  const [firestoreMcqs, setFirestoreMcqs] = useState<McqQuestion[] | null>(null);
+  const [contactMessages, setContactMessages] = useState<ContactInquiry[]>([]);
 
   const mediaCacheRef = useRef<Map<string, string> | null>(null);
   if (!mediaCacheRef.current) {
@@ -146,11 +254,7 @@ export default function App() {
     }
   });
 
-  const [activePageId, setActivePageId] = useState<string>('home');
-  const [contactPrefill, setContactPrefill] = useState<string>('');
   const [selectedProject, setSelectedProject] = useState<PortfolioProject | null>(null);
-  const [selectedArticle, setSelectedArticle] = useState<ArticleItem | null>(null);
-  const [selectedTrack, setSelectedTrack] = useState<LearningTrack | null>(null);
   const [cvModalOpen, setCvModalOpen] = useState(false);
   const [infoModalMode, setInfoModalMode] = useState<'privacy' | 'sitemap' | null>(null);
   const [studioState, setStudioState] = useState<{ open: boolean; tab: EditorTab }>({
@@ -168,7 +272,12 @@ export default function App() {
 
   const isOwner = authReady && isVerifiedOwnerUser(authUser);
 
-  // Listen to Firebase Auth state and enforce strict nvisit9@gmail.com verification
+  // Scroll to top cleanly when navigating between pages
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [location.pathname]);
+
+  // Listen to Firebase Auth state and enforce strict owner verification
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user && !isVerifiedOwnerUser(user)) {
@@ -187,7 +296,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Subscribe immediately to public portfolio_site/main in parallel with Auth initialization
+  // Subscribe to primary site config & portrait document (portfolio_site/main)
   useEffect(() => {
     const sitePath = `${PORTFOLIO_SITE_COLLECTION}/${PORTFOLIO_SITE_DOC_ID}`;
     const siteRef = doc(db, PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID);
@@ -202,7 +311,6 @@ export default function App() {
             normalized.portraitDataUrl?.startsWith('media://')
           );
 
-          // Apply text/theme/cached media immediately without flashing previously loaded images
           setSiteData((prev) => {
             const immediate = applyCachedMediaRefs(normalized, mediaCache, prev);
             if (hasUnresolvedPortrait && !immediate.portraitDataUrl) {
@@ -211,7 +319,6 @@ export default function App() {
             return immediate;
           });
 
-          // Priority 1: Resolve Hero portrait first (1 small doc)
           void resolvePortraitOnly(normalized.portraitDataUrl, mediaCache)
             .then((resolvedPortrait) => {
               setIsPortraitLoading(false);
@@ -225,7 +332,6 @@ export default function App() {
               setIsPortraitLoading(false);
             });
 
-          // Priority 2: Hydrate all visual images (projects, initiative, articles) before heavy CV/Vault PDFs
           void hydrateVisualMediaOnly(normalized, mediaCache)
             .then((visualHydrated) => {
               setIsPortraitLoading(false);
@@ -243,7 +349,6 @@ export default function App() {
               setIsPortraitLoading(false);
             });
 
-          // Priority 3: Hydrate remaining CV / Resource Vault files in background
           void hydrateSiteDataMedia(normalized, mediaCache)
             .then((hydrated) => {
               setIsPortraitLoading(false);
@@ -266,15 +371,99 @@ export default function App() {
     return () => unsubscribe();
   }, [mediaCache]);
 
-  // Background idle preloader for visible project covers, initiative, and article thumbnails
+  // Subscribe to normalized multi-collection CMS datasets
+  useEffect(() => {
+    const unsubProjects = subscribeProjectsCollection(isOwner, mediaCache, setFirestoreProjects);
+    const unsubArticles = subscribeArticlesCollection(isOwner, mediaCache, setFirestoreArticles);
+    const unsubLoksewa = subscribeLoksewaCollection(isOwner, setFirestoreLoksewa);
+    const unsubNrb = subscribeNrbCollection(isOwner, setFirestoreNrb);
+    const unsubResources = subscribeResourcesCollection(isOwner, mediaCache, setFirestoreResources);
+    const unsubMcqs = subscribeMcqsCollection(isOwner, setFirestoreMcqs);
+    const unsubMessages = subscribeContactMessages(isOwner, setContactMessages);
+
+    return () => {
+      unsubProjects();
+      unsubArticles();
+      unsubLoksewa();
+      unsubNrb();
+      unsubResources();
+      unsubMcqs();
+      unsubMessages();
+    };
+  }, [isOwner, mediaCache]);
+
+  // Resolve active collections with non-destructive preservation of existing works & starter content
+  const resolvedProjects = useMemo<PortfolioProject[]>(() => {
+    if (firestoreProjects && firestoreProjects.length > 0) {
+      return firestoreProjects;
+    }
+    return siteData.projects;
+  }, [firestoreProjects, siteData.projects]);
+
+  const resolvedArticles = useMemo<CmsArticle[]>(() => {
+    const base =
+      firestoreArticles && firestoreArticles.length > 0
+        ? firestoreArticles
+        : DEFAULT_CMS_ARTICLES;
+    const baseSlugs = new Set(base.map((a) => a.slug));
+    const baseIds = new Set(base.map((a) => a.id));
+
+    const legacyMapped: CmsArticle[] = siteData.articles
+      .filter((a) => !baseIds.has(a.id) && !baseSlugs.has(slugifyText(a.title)))
+      .map((a) => ({
+        id: a.id,
+        slug: slugifyText(a.title),
+        section: 'blog' as const,
+        title: a.title,
+        subtitle: a.excerpt,
+        category: a.category || 'Research & Learning',
+        tags: [a.category || 'Journal'],
+        featuredImage: a.imageUrl || '',
+        excerpt: a.excerpt,
+        body: Array.isArray(a.content) ? a.content.join('\n\n') : String(a.content || ''),
+        references: [],
+        authorName: siteData.name,
+        publishedDate: a.publishedDate || '2025-05-01',
+        updatedDateLabel: a.publishedDate || '2025-05-01',
+        readTime: a.readTime || '4 min read',
+        status: 'published' as const,
+        publishAt: '',
+        featured: false,
+        seoTitle: a.title,
+        seoDescription: a.excerpt,
+      }));
+
+    return [...base, ...legacyMapped];
+  }, [firestoreArticles, siteData.articles, siteData.name]);
+
+  const resolvedLoksewa = useMemo<LoksewaNote[]>(() => {
+    return firestoreLoksewa && firestoreLoksewa.length > 0
+      ? firestoreLoksewa
+      : DEFAULT_LOKSEWA_NOTES;
+  }, [firestoreLoksewa]);
+
+  const resolvedNrb = useMemo<NrbNote[]>(() => {
+    return firestoreNrb && firestoreNrb.length > 0 ? firestoreNrb : DEFAULT_NRB_NOTES;
+  }, [firestoreNrb]);
+
+  const resolvedResources = useMemo<StudyResource[]>(() => {
+    return firestoreResources && firestoreResources.length > 0
+      ? firestoreResources
+      : DEFAULT_STUDY_RESOURCES;
+  }, [firestoreResources]);
+
+  const resolvedMcqs = useMemo<McqQuestion[]>(() => {
+    return firestoreMcqs && firestoreMcqs.length > 0 ? firestoreMcqs : DEFAULT_MCQS;
+  }, [firestoreMcqs]);
+
+  // Background idle preloader for visible project covers & article thumbnails
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const timer = window.setTimeout(() => {
       const candidateUrls = [
         siteData.portraitDataUrl,
-        ...siteData.projects.slice(0, 8).map((p) => p.imageUrl),
-        siteData.initiative.imageUrl,
-        ...siteData.articles.slice(0, 4).map((a) => a.imageUrl),
+        ...resolvedProjects.slice(0, 8).map((p) => p.imageUrl),
+        ...resolvedArticles.slice(0, 4).map((a) => a.featuredImage),
       ];
       for (const url of candidateUrls) {
         if (!url || url.startsWith('data:') || url.startsWith('media://')) continue;
@@ -284,9 +473,9 @@ export default function App() {
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [siteData.portraitDataUrl, siteData.projects, siteData.initiative.imageUrl, siteData.articles]);
+  }, [siteData.portraitDataUrl, resolvedProjects, resolvedArticles]);
 
-  // If the owner logs in for the first time and has legacy localStorage customizations, migrate once to Firestore
+  // One-time legacy localStorage draft migration for owner
   useEffect(() => {
     if (!isOwner || !authUser || seededLegacyRef.current) return;
     if (cloudDocExistsRef.current !== false) return;
@@ -295,13 +484,12 @@ export default function App() {
     if (!legacyDraft) return;
 
     seededLegacyRef.current = true;
-    void saveSiteDataToFirestore(legacyDraft, authUser.uid, mediaCache).catch(
-      (err) => {
-        console.error('Legacy migration skipped:', err);
-      }
-    );
+    void saveSiteDataToFirestore(legacyDraft, authUser.uid, mediaCache).catch((err) => {
+      console.error('Legacy migration skipped:', err);
+    });
   }, [isOwner, authUser, mediaCache]);
 
+  // Dark / Light mode sync
   useEffect(() => {
     const root = document.documentElement;
     if (isDark) {
@@ -316,6 +504,7 @@ export default function App() {
     }
   }, [isDark]);
 
+  // Dynamic CSS theme & Google font variables
   useEffect(() => {
     const root = document.documentElement;
     const { theme } = siteData;
@@ -324,7 +513,7 @@ export default function App() {
         ? '0.25rem'
         : theme.cardRadius === 'soft'
         ? '1.25rem'
-        : '0.75rem';
+        : '0.5rem';
 
     root.style.setProperty('--brand-primary', theme.primaryColor);
     root.style.setProperty('--brand-accent', theme.accentColor);
@@ -369,26 +558,20 @@ export default function App() {
     }
   }, [siteData.theme]);
 
-  useEffect(() => {
-    document.title = `${siteData.name} — Graphic Designer & Learning Enthusiast`;
-  }, [siteData.name]);
-
   const persistData = (nextData: PortfolioSiteData) => {
     if (!isOwner || !authUser) return;
     setSyncNotice(null);
     setSiteData(nextData);
     savePublicCache(nextData);
-    void saveSiteDataToFirestore(nextData, authUser.uid, mediaCache).catch(
-      (error) => {
-        const msg = error instanceof Error ? error.message : 'Unable to save changes to cloud.';
-        setSyncNotice(msg);
-      }
-    );
+    void saveSiteDataToFirestore(nextData, authUser.uid, mediaCache).catch((error) => {
+      const msg = error instanceof Error ? error.message : 'Unable to save changes to cloud.';
+      setSyncNotice(msg);
+    });
   };
 
   const handleResetAll = () => {
     if (!isOwner || !authUser) return;
-    setActivePageId('home');
+    navigate('/');
     persistData(DEFAULT_SITE_DATA);
   };
 
@@ -416,100 +599,76 @@ export default function App() {
     await signOut(auth);
   };
 
-  const handleSelectPage = (pageId: string, anchor?: string) => {
-    setActivePageId(pageId);
-    if (pageId === 'home') {
-      setTimeout(() => {
-        if (anchor && anchor.startsWith('#')) {
-          const el = document.querySelector(anchor);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth' });
-            return;
-          }
-        }
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }, 60);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  const removeImageFromProject = (p: PortfolioProject, imageUrlToDelete: string): PortfolioProject => {
+    const currentGallery = Array.isArray(p.galleryImages) ? p.galleryImages : [];
+    if (p.imageUrl === imageUrlToDelete) {
+      const remainingGallery = currentGallery.filter((img) => img !== imageUrlToDelete);
+      const [nextCover, ...restGallery] = remainingGallery;
+      return {
+        ...p,
+        imageUrl: nextCover || '',
+        galleryImages: restGallery,
+      };
     }
-  };
-
-  const handleInquireService = (serviceTitle: string) => {
-    setContactPrefill(`Inquiry: ${serviceTitle}`);
-    handleSelectPage('home', '#contact');
+    return {
+      ...p,
+      galleryImages: currentGallery.filter((img) => img !== imageUrlToDelete),
+    };
   };
 
   const handleDeleteProjectImage = (projectId: string, imageUrlToDelete: string) => {
-    if (!isOwner || !imageUrlToDelete) return;
-    const nextProjects = siteData.projects.map((p) => {
-      if (p.id !== projectId) return p;
-      const currentGallery = Array.isArray(p.galleryImages) ? p.galleryImages : [];
-      if (p.imageUrl === imageUrlToDelete) {
-        const remainingGallery = currentGallery.filter((img) => img !== imageUrlToDelete);
-        const [nextCover, ...restGallery] = remainingGallery;
-        return {
-          ...p,
-          imageUrl: nextCover || '',
-          galleryImages: restGallery,
-        };
-      }
-      return {
-        ...p,
-        galleryImages: currentGallery.filter((img) => img !== imageUrlToDelete),
-      };
-    });
-    persistData({ ...siteData, projects: nextProjects });
+    if (!isOwner || !authUser || !imageUrlToDelete) return;
+
+    if (siteData.projects.some((p) => p.id === projectId)) {
+      const nextProjects = siteData.projects.map((p) =>
+        p.id === projectId ? removeImageFromProject(p, imageUrlToDelete) : p
+      );
+      persistData({ ...siteData, projects: nextProjects });
+    }
+
+    const cloudProject = firestoreProjects?.find((p) => p.id === projectId);
+    if (cloudProject) {
+      const updated = removeImageFromProject(cloudProject, imageUrlToDelete);
+      void upsertProjectRecord(updated, authUser.uid, mediaCache, true).catch((err) => {
+        setSyncNotice(err instanceof Error ? err.message : 'Unable to update cloud project.');
+      });
+    }
   };
 
   const handleDeleteProject = (projectId: string) => {
-    if (!isOwner) return;
-    persistData({
-      ...siteData,
-      projects: siteData.projects.filter((p) => p.id !== projectId),
-    });
+    if (!isOwner || !authUser) return;
+
+    if (siteData.projects.some((p) => p.id === projectId)) {
+      persistData({
+        ...siteData,
+        projects: siteData.projects.filter((p) => p.id !== projectId),
+      });
+    }
+
+    if (firestoreProjects?.some((p) => p.id === projectId)) {
+      void deleteCollectionDoc(COLLECTIONS.projects, projectId).catch((err) => {
+        setSyncNotice(err instanceof Error ? err.message : 'Unable to delete cloud project.');
+      });
+    }
+
     if (selectedProject?.id === projectId) {
       setSelectedProject(null);
     }
   };
 
-  const handleDeleteArticleImage = (articleId: string) => {
-    if (!isOwner) return;
-    const nextArticles = siteData.articles.map((art) =>
-      art.id === articleId ? { ...art, imageUrl: '' } : art
-    );
-    persistData({ ...siteData, articles: nextArticles });
-    if (selectedArticle?.id === articleId) {
-      setSelectedArticle((prev) => (prev ? { ...prev, imageUrl: '' } : null));
-    }
-  };
-
-  const activeCustomPage =
-    activePageId !== 'home'
-      ? siteData.customPages.find((p) => p.id === activePageId) || null
-      : null;
-
   const activeSelectedProject = selectedProject
-    ? siteData.projects.find((p) => p.id === selectedProject.id) || selectedProject
-    : null;
-
-  const activeSelectedArticle = selectedArticle
-    ? siteData.articles.find((a) => a.id === selectedArticle.id) || selectedArticle
+    ? resolvedProjects.find((p) => p.id === selectedProject.id) || selectedProject
     : null;
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex flex-col bg-white dark:bg-[#060E1F] text-[var(--brand-primary)] dark:text-slate-100 transition-colors">
+      <div className="min-h-screen flex flex-col bg-white dark:bg-[#071021] text-[var(--brand-primary)] dark:text-slate-100 transition-colors">
         <Navbar
           name={siteData.name}
           isDark={isDark}
           isOwner={isOwner}
           onToggleTheme={() => setIsDark((prev) => !prev)}
-          hasCv={Boolean(siteData.cvDataUrl)}
-          onDownloadCv={handleDownloadCvAction}
-          onOpenCustomizer={() => openEditor('theme')}
           customPages={siteData.customPages}
-          activePageId={activeCustomPage ? activeCustomPage.id : 'home'}
-          onSelectPage={handleSelectPage}
         />
 
         {syncNotice && isOwner && (
@@ -529,46 +688,15 @@ export default function App() {
         )}
 
         <main className="flex-1">
-          <AnimatePresence mode="wait">
-            {activeCustomPage ? (
-              <motion.div
-                key={`custom-${activeCustomPage.id}`}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.24, ease: CORPORATE_EASE }}
-              >
-                <CustomPageView
-                  page={activeCustomPage}
-                  isOwner={isOwner}
-                  onBackHome={() => handleSelectPage('home')}
-                  onEditPage={() => openEditor('pages')}
-                  onDeletePage={(pageId) => {
-                    if (!isOwner) return;
-                    persistData({
-                      ...siteData,
-                      customPages: siteData.customPages.filter((p) => p.id !== pageId),
-                    });
-                    setActivePageId('home');
-                  }}
-                />
-              </motion.div>
-            ) : (
-              <motion.div
-                key="home-page"
-                initial={false}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.18, ease: CORPORATE_EASE }}
-              >
-                <HeroSection
-                  name={siteData.name}
-                  heroBadge={siteData.heroBadge}
-                  heroIntro={siteData.heroIntro}
-                  portraitDataUrl={siteData.portraitDataUrl}
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <HomePage
+                  siteData={siteData}
+                  articles={resolvedArticles}
+                  projects={resolvedProjects}
                   isPortraitLoading={isPortraitLoading}
-                  socials={siteData.socials}
-                  headingScale={siteData.theme.headingScale}
                   isOwner={isOwner}
                   onOpenPortraitEditor={() => {
                     if (!isOwner) return;
@@ -587,82 +715,187 @@ export default function App() {
                     if (!isOwner) return;
                     persistData({ ...siteData, portraitDataUrl: null });
                   }}
-                  onConfigureSocials={() => openEditor('identity')}
+                  onConfigureSocials={() => navigate('/admin/dashboard?tab=settings')}
+                  onSelectProject={(project) => setSelectedProject(project)}
                 />
+              }
+            />
 
-                {siteData.sectionVisibility.highlights && (
-                  <HighlightsStrip highlights={siteData.highlights} />
-                )}
-
-                {siteData.sectionVisibility.portfolio && (
-                  <PortfolioSection
-                    projects={siteData.projects}
-                    behanceUrl={siteData.socials.behance}
-                    isOwner={isOwner}
-                    onSelectProject={(project) => setSelectedProject(project)}
-                    onEditProject={() => openEditor('projects')}
-                    onDeleteProjectImage={handleDeleteProjectImage}
-                    onDeleteProject={handleDeleteProject}
-                  />
-                )}
-
-                {siteData.sectionVisibility.services && (
-                  <ServicesSection
-                    services={siteData.services}
-                    onInquireService={handleInquireService}
-                  />
-                )}
-
-                {siteData.sectionVisibility.about && (
-                  <AboutSection about={siteData.about} />
-                )}
-
-                {siteData.sectionVisibility.learning && (
-                  <LearningSection
-                    tracks={siteData.learningTracks}
-                    onExploreTrack={(track) => setSelectedTrack(track)}
-                  />
-                )}
-
-                {siteData.sectionVisibility.initiative && (
-                  <InitiativeSection
-                    initiative={siteData.initiative}
-                    isOwner={isOwner}
-                    onConfigureInitiative={() => openEditor('identity')}
-                    onDeleteInitiativeImage={() => {
-                      if (!isOwner) return;
-                      persistData({
-                        ...siteData,
-                        initiative: { ...siteData.initiative, imageUrl: '' },
-                      });
-                    }}
-                  />
-                )}
-
-                {siteData.sectionVisibility.insights && (
-                  <InsightsSection
-                    articles={siteData.articles}
-                    onSelectArticle={(article) => setSelectedArticle(article)}
-                  />
-                )}
-
-                {siteData.sectionVisibility.skills && (
-                  <SkillsSection skills={siteData.skills} />
-                )}
-
-                {siteData.sectionVisibility.files && (
-                  <FilesVaultSection files={siteData.uploadedFiles} />
-                )}
-
-                <ContactSection
-                  socials={siteData.socials}
-                  prefilledSubject={contactPrefill}
+            <Route
+              path="/about"
+              element={
+                <AboutPage
+                  siteData={siteData}
                   isOwner={isOwner}
-                  onConfigureContact={() => openEditor('identity')}
+                  onDownloadCv={handleDownloadCvAction}
+                  onConfigureAbout={() => navigate('/admin/dashboard?tab=settings')}
                 />
-              </motion.div>
-            )}
-          </AnimatePresence>
+              }
+            />
+
+            <Route
+              path="/portfolio"
+              element={
+                <PortfolioPage
+                  projects={resolvedProjects}
+                  behanceUrl={siteData.socials.behance}
+                  isOwner={isOwner}
+                  onSelectProject={(project) => setSelectedProject(project)}
+                  onManageProjects={() => navigate('/admin/dashboard?tab=portfolio')}
+                  onDeleteProjectImage={handleDeleteProjectImage}
+                  onDeleteProject={handleDeleteProject}
+                />
+              }
+            />
+
+            <Route
+              path="/loksewa"
+              element={
+                <LoksewaPage
+                  notes={resolvedLoksewa}
+                  isOwner={isOwner}
+                  onManageLoksewa={() => navigate('/admin/dashboard?tab=loksewa')}
+                />
+              }
+            />
+
+            <Route
+              path="/nrb"
+              element={
+                <NrbBankingPage
+                  notes={resolvedNrb}
+                  isOwner={isOwner}
+                  onManageNrb={() => navigate('/admin/dashboard?tab=nrb')}
+                />
+              }
+            />
+
+            <Route
+              path="/knowledge"
+              element={
+                <PublicationsHubPage
+                  mode="knowledge"
+                  articles={resolvedArticles}
+                  isOwner={isOwner}
+                  onManageArticles={() => navigate('/admin/dashboard?tab=articles')}
+                />
+              }
+            />
+
+            <Route
+              path="/blog"
+              element={
+                <PublicationsHubPage
+                  mode="blog"
+                  articles={resolvedArticles}
+                  isOwner={isOwner}
+                  onManageArticles={() => navigate('/admin/dashboard?tab=articles')}
+                />
+              }
+            />
+
+            <Route
+              path="/blog/:slug"
+              element={
+                <ArticleReaderPage
+                  articles={resolvedArticles}
+                  isOwner={isOwner}
+                  onEditArticle={() => navigate('/admin/dashboard?tab=articles')}
+                />
+              }
+            />
+
+            <Route
+              path="/resources"
+              element={
+                <ResourcesPage
+                  resources={resolvedResources}
+                  legacyFiles={siteData.uploadedFiles}
+                  isOwner={isOwner}
+                  onManageResources={() => navigate('/admin/dashboard?tab=resources')}
+                />
+              }
+            />
+
+            <Route
+              path="/quiz"
+              element={
+                <QuizPage
+                  questions={resolvedMcqs}
+                  isOwner={isOwner}
+                  onManageMcqs={() => navigate('/admin/dashboard?tab=mcqs')}
+                />
+              }
+            />
+
+            <Route
+              path="/contact"
+              element={
+                <ContactPage
+                  socials={siteData.socials}
+                  isOwner={isOwner}
+                  onConfigureContact={() => navigate('/admin/dashboard?tab=settings')}
+                />
+              }
+            />
+
+            <Route
+              path="/page/:pageId"
+              element={
+                <CustomPageRoute
+                  siteData={siteData}
+                  isOwner={isOwner}
+                  onEditPage={() => openEditor('pages')}
+                  onDeletePage={(pageId) => {
+                    if (!isOwner) return;
+                    persistData({
+                      ...siteData,
+                      customPages: siteData.customPages.filter((p) => p.id !== pageId),
+                    });
+                  }}
+                />
+              }
+            />
+
+            <Route
+              path="/admin/login"
+              element={<AdminLoginPage isOwner={isOwner} authReady={authReady} />}
+            />
+
+            <Route
+              path="/admin/dashboard"
+              element={
+                <AdminDashboardPage
+                  isOwner={isOwner}
+                  authReady={authReady}
+                  ownerUid={authUser?.uid || null}
+                  siteData={siteData}
+                  articles={resolvedArticles}
+                  projects={resolvedProjects}
+                  loksewaNotes={resolvedLoksewa}
+                  nrbNotes={resolvedNrb}
+                  resources={resolvedResources}
+                  mcqs={resolvedMcqs}
+                  messages={contactMessages}
+                  mediaCache={mediaCache}
+                  onUpdateSiteData={persistData}
+                  onOpenLegacyStudio={(tab) => openEditor(tab)}
+                  onOpenImageCropper={({ title, imageUrl, aspectRatio, onSave }) => {
+                    if (!isOwner) return;
+                    setQuickImageEditor({
+                      title,
+                      imageUrl,
+                      aspectRatio,
+                      shape: 'rect',
+                      onSave,
+                    });
+                  }}
+                />
+              }
+            />
+
+            <Route path="*" element={<NotFoundView />} />
+          </Routes>
         </main>
 
         <Footer
@@ -673,10 +906,7 @@ export default function App() {
           customPages={siteData.customPages}
           isOwner={isOwner}
           ownerEmail={authUser?.email || null}
-          onSelectPage={handleSelectPage}
-          onConfigureSocials={() => openEditor('identity')}
-          onOpenContentStudio={() => openEditor('theme')}
-          onOpenOwnerAuth={() => setOwnerAuthOpen(true)}
+          onConfigureSocials={() => navigate('/admin/dashboard?tab=settings')}
           onSignOutOwner={() => {
             void handleSignOutOwner();
           }}
@@ -689,9 +919,9 @@ export default function App() {
           isOwner={isOwner}
           onClose={() => setSelectedProject(null)}
           onEditProject={() => {
-            if (!isOwner) return;
+            if (!isOwner || !authUser) return;
             if (!activeSelectedProject) {
-              openEditor('projects');
+              navigate('/admin/dashboard?tab=portfolio');
               return;
             }
             const targetProject = activeSelectedProject;
@@ -701,34 +931,34 @@ export default function App() {
               aspectRatio: IMAGE_RATIO_VALUES[targetProject.thumbnailRatio || '4:3'],
               shape: 'rect',
               onSave: (croppedUrl) => {
-                persistData({
-                  ...siteData,
-                  projects: siteData.projects.map((p) =>
-                    p.id === targetProject.id ? { ...p, imageUrl: croppedUrl } : p
-                  ),
-                });
+                if (siteData.projects.some((p) => p.id === targetProject.id)) {
+                  persistData({
+                    ...siteData,
+                    projects: siteData.projects.map((p) =>
+                      p.id === targetProject.id ? { ...p, imageUrl: croppedUrl } : p
+                    ),
+                  });
+                }
+                if (firestoreProjects?.some((p) => p.id === targetProject.id)) {
+                  void upsertProjectRecord(
+                    { ...targetProject, imageUrl: croppedUrl },
+                    authUser.uid,
+                    mediaCache,
+                    true
+                  ).catch((err) => {
+                    setSyncNotice(
+                      err instanceof Error ? err.message : 'Unable to save cropped cover.'
+                    );
+                  });
+                }
               },
               onRemove: () =>
                 handleDeleteProjectImage(targetProject.id, targetProject.imageUrl),
             });
           }}
-          onManageProjectGallery={() => openEditor('projects')}
+          onManageProjectGallery={() => navigate('/admin/dashboard?tab=portfolio')}
           onDeleteProjectImage={handleDeleteProjectImage}
           onDeleteProject={handleDeleteProject}
-        />
-
-        <ArticleDetailModal
-          article={activeSelectedArticle}
-          authorName={siteData.name}
-          isOwner={isOwner}
-          onClose={() => setSelectedArticle(null)}
-          onEditArticle={() => openEditor('articles')}
-          onDeleteArticleImage={handleDeleteArticleImage}
-        />
-
-        <LearningDetailModal
-          track={selectedTrack}
-          onClose={() => setSelectedTrack(null)}
         />
 
         <CvModal
@@ -753,13 +983,6 @@ export default function App() {
         />
 
         <Suspense fallback={null}>
-          {ownerAuthOpen && (
-            <OwnerAuthModal
-              isOpen={ownerAuthOpen}
-              onClose={() => setOwnerAuthOpen(false)}
-            />
-          )}
-
           {isOwner && studioState.open && (
             <ContentStudioModal
               isOpen={studioState.open}
@@ -767,7 +990,7 @@ export default function App() {
               data={siteData}
               onUpdate={persistData}
               onResetAll={handleResetAll}
-              onOpenCustomPage={(pageId) => handleSelectPage(pageId)}
+              onOpenCustomPage={(pageId) => navigate(`/page/${pageId}`)}
               onClose={() => setStudioState((prev) => ({ ...prev, open: false }))}
             />
           )}

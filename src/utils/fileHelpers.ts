@@ -76,3 +76,9 @@ export async function processUploadedImage(
     img.src = rawUrl;
   });
 }
+
+export const formatBytes = formatFileSize;
+
+export async function fileToLightweightDataUrl(file: File): Promise<string> {
+  return processUploadedImage(file);
+}

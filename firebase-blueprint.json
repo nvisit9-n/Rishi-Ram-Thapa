@@ -2,217 +2,288 @@
   "entities": {
     "PortfolioSiteConfig": {
       "title": "PortfolioSiteConfig",
-      "description": "Public portfolio configuration, theme typography/palette, services, projects, articles, pages, and metadata managed exclusively by the verified owner (nvisit9@gmail.com).",
+      "description": "Global brand configuration, dual-mode theme tokens, honest About dossier, skills, and social links managed exclusively by nvisit9@gmail.com.",
       "type": "object",
       "properties": {
-        "schemaVersion": {
-          "type": "number",
-          "description": "Schema version identifier for forward compatibility."
-        },
-        "ownerUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the verified site owner."
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "description": "Portfolio owner display name."
-        },
-        "tagline": {
-          "type": "string",
-          "maxLength": 200,
-          "description": "Primary portfolio tagline."
-        },
-        "heroBadge": {
-          "type": "string",
-          "maxLength": 160,
-          "description": "Hero eyebrow label."
-        },
-        "heroIntro": {
-          "type": "string",
-          "maxLength": 600,
-          "description": "Hero introductory statement."
-        },
-        "brandStatement": {
-          "type": "string",
-          "maxLength": 800,
-          "description": "Brand positioning statement."
-        },
-        "footerTagline": {
-          "type": "string",
-          "maxLength": 200,
-          "description": "Footer closing tagline."
-        },
-        "portraitDataUrl": {
-          "type": "string",
-          "maxLength": 400,
-          "description": "Nullable media:// reference or static asset path for hero portrait."
-        },
-        "cvFileName": {
-          "type": "string",
-          "maxLength": 180,
-          "description": "Nullable filename for uploaded CV."
-        },
-        "cvDataUrl": {
-          "type": "string",
-          "maxLength": 400,
-          "description": "Nullable media:// reference for uploaded CV."
-        },
-        "theme": {
-          "type": "object",
-          "description": "Live color, font family, typography scale, and card radius settings."
-        },
-        "sectionVisibility": {
-          "type": "object",
-          "description": "Boolean visibility flags for homepage sections."
-        },
-        "highlights": {
-          "type": "array",
-          "description": "Up to 10 highlight ledger items."
-        },
-        "projects": {
-          "type": "array",
-          "description": "Up to 40 portfolio projects referencing static paths or media:// IDs."
-        },
-        "services": {
-          "type": "array",
-          "description": "Up to 25 consulting/design services."
-        },
-        "about": {
-          "type": "object",
-          "description": "About section profile fields."
-        },
-        "learningTracks": {
-          "type": "array",
-          "description": "Up to 15 structured learning tracks."
-        },
-        "initiative": {
-          "type": "object",
-          "description": "Banking Tayari Nepal initiative configuration."
-        },
-        "articles": {
-          "type": "array",
-          "description": "Up to 50 insights & research articles."
-        },
-        "skills": {
-          "type": "array",
-          "description": "Up to 30 skills & software tools."
-        },
-        "customPages": {
-          "type": "array",
-          "description": "Up to 20 dynamic custom pages."
-        },
-        "uploadedFiles": {
-          "type": "array",
-          "description": "Up to 40 public resource file metadata entries referencing media:// IDs."
-        },
-        "socials": {
-          "type": "object",
-          "description": "Public social and contact URLs."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of initial document creation."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of latest update."
-        }
+        "schemaVersion": { "type": "number", "description": "Schema version identifier." },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "heroBadge": { "type": "string", "maxLength": 160 },
+        "heroIntro": { "type": "string", "maxLength": 600 },
+        "brandStatement": { "type": "string", "maxLength": 800 },
+        "footerTagline": { "type": "string", "maxLength": 200 },
+        "portraitDataUrl": { "type": "string", "maxLength": 400 },
+        "cvFileName": { "type": "string", "maxLength": 180 },
+        "cvDataUrl": { "type": "string", "maxLength": 400 },
+        "theme": { "type": "object" },
+        "sectionVisibility": { "type": "object" },
+        "highlights": { "type": "array" },
+        "projects": { "type": "array" },
+        "services": { "type": "array" },
+        "about": { "type": "object" },
+        "learningTracks": { "type": "array" },
+        "initiative": { "type": "object" },
+        "articles": { "type": "array" },
+        "skills": { "type": "array" },
+        "customPages": { "type": "array" },
+        "uploadedFiles": { "type": "array" },
+        "socials": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "schemaVersion",
-        "ownerUid",
-        "name",
-        "tagline",
-        "heroBadge",
-        "heroIntro",
-        "brandStatement",
-        "footerTagline",
-        "theme",
-        "sectionVisibility",
-        "highlights",
-        "projects",
-        "services",
-        "about",
-        "learningTracks",
-        "initiative",
-        "articles",
-        "skills",
-        "customPages",
-        "uploadedFiles",
-        "socials",
-        "createdAt",
-        "updatedAt"
+        "schemaVersion", "ownerUid", "name", "tagline", "heroBadge", "heroIntro",
+        "brandStatement", "footerTagline", "theme", "sectionVisibility",
+        "highlights", "projects", "services", "about", "learningTracks",
+        "initiative", "articles", "skills", "customPages", "uploadedFiles",
+        "socials", "createdAt", "updatedAt"
       ]
     },
     "PortfolioMedia": {
       "title": "PortfolioMedia",
-      "description": "Individual cropped image, CV PDF, or downloadable resource blob stored separately to stay safely within Firestore's 1MB document ceiling.",
+      "description": "Chunked base64 image or PDF blob referenced via media://{mediaId}.",
       "type": "object",
       "properties": {
-        "mediaId": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Unique media identifier matching the document ID."
-        },
-        "ownerUid": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the verified site owner."
-        },
-        "mimeType": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 100,
-          "description": "MIME type of the uploaded file or image."
-        },
-        "dataUrl": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 900000,
-          "description": "Data URL payload capped below 900KB."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of media upload."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of media update."
-        }
+        "mediaId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "dataUrl": { "type": "string", "minLength": 10, "maxLength": 900000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mediaId", "ownerUid", "mimeType", "dataUrl", "createdAt", "updatedAt"]
+    },
+    "ProjectRecord": {
+      "title": "ProjectRecord",
+      "description": "Creative portfolio work item with multi-image gallery, ratio metadata, tools, and homepage featured flag.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "shortDescription": { "type": "string", "maxLength": 500 },
+        "fullBrief": { "type": "string", "maxLength": 4000 },
+        "clientLabel": { "type": "string", "maxLength": 120 },
+        "yearLabel": { "type": "string", "maxLength": 40 },
+        "deliverables": { "type": "string", "maxLength": 240 },
+        "tools": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 400 },
+        "galleryImages": { "type": "array" },
+        "thumbnailMode": { "type": "string", "enum": ["single", "collage"] },
+        "thumbnailRatio": { "type": "string", "enum": ["4:3", "6:7", "1:1", "16:9"] },
+        "externalUrl": { "type": "string", "maxLength": 400 },
+        "featured": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "mediaId",
-        "ownerUid",
-        "mimeType",
-        "dataUrl",
-        "createdAt",
-        "updatedAt"
+        "id", "slug", "ownerUid", "title", "category", "shortDescription",
+        "fullBrief", "clientLabel", "yearLabel", "deliverables", "tools",
+        "imageUrl", "galleryImages", "thumbnailMode", "thumbnailRatio",
+        "externalUrl", "featured", "sortOrder", "createdAt", "updatedAt"
+      ]
+    },
+    "ArticleRecord": {
+      "title": "ArticleRecord",
+      "description": "Blog & Knowledge Hub article with slug routing, draft/publish/schedule states, references, and custom SEO metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 180, "pattern": "^[a-z0-9\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "section": { "type": "string", "enum": ["blog", "knowledge"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 320 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tags": { "type": "array" },
+        "featuredImage": { "type": "string", "maxLength": 400 },
+        "excerpt": { "type": "string", "maxLength": 600 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 35000 },
+        "references": { "type": "array" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "publishedDate": { "type": "string", "maxLength": 40 },
+        "updatedDateLabel": { "type": "string", "maxLength": 40 },
+        "readTime": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "published", "scheduled"] },
+        "publishAt": { "type": "string", "maxLength": 40 },
+        "featured": { "type": "boolean" },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "slug", "ownerUid", "section", "title", "subtitle", "category",
+        "tags", "featuredImage", "excerpt", "body", "references", "authorName",
+        "publishedDate", "updatedDateLabel", "readTime", "status", "publishAt",
+        "featured", "seoTitle", "seoDescription", "createdAt", "updatedAt"
+      ]
+    },
+    "LoksewaNoteRecord": {
+      "title": "LoksewaNoteRecord",
+      "description": "Loksewa preparation note, 5-mark/10-mark model answer, or practice prompt.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 180, "pattern": "^[a-z0-9\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "noteType": { "type": "string", "enum": ["note", "model_answer_5", "model_answer_10", "practice_question"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "questionPrompt": { "type": "string", "maxLength": 600 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 35000 },
+        "keyTakeaways": { "type": "array" },
+        "references": { "type": "array" },
+        "publishedDate": { "type": "string", "maxLength": 40 },
+        "updatedDateLabel": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "slug", "ownerUid", "subject", "topic", "noteType", "title",
+        "questionPrompt", "summary", "content", "keyTakeaways", "references",
+        "publishedDate", "updatedDateLabel", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "NrbNoteRecord": {
+      "title": "NrbNoteRecord",
+      "description": "Nepal Rastra Bank & banking study guide clearly separating educational notes from official institutional publications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 180, "pattern": "^[a-z0-9\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 35000 },
+        "contentClassification": { "type": "string", "enum": ["educational_note", "official_reference"] },
+        "officialSources": { "type": "array" },
+        "publishedDate": { "type": "string", "maxLength": 40 },
+        "updatedDateLabel": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "slug", "ownerUid", "category", "title", "summary", "content",
+        "contentClassification", "officialSources", "publishedDate",
+        "updatedDateLabel", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ResourceRecord": {
+      "title": "ResourceRecord",
+      "description": "Downloadable PDF document, study sheet, or reference material.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subjectArea": { "type": "string", "maxLength": 100 },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "sizeLabel": { "type": "string", "maxLength": 40 },
+        "mediaRef": { "type": "string", "maxLength": 400 },
+        "uploadedAt": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerUid", "title", "description", "category", "subjectArea",
+        "fileName", "sizeLabel", "mediaRef", "uploadedAt", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "McqRecord": {
+      "title": "McqRecord",
+      "description": "Interactive multiple-choice question with four options and answer explanation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "difficulty": { "type": "string", "enum": ["basic", "intermediate", "exam_level"] },
+        "question": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 2000 },
+        "referenceLabel": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerUid", "topic", "difficulty", "question", "options",
+        "correctIndex", "explanation", "referenceLabel", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ContactMessageRecord": {
+      "title": "ContactMessageRecord",
+      "description": "Publicly submittable inquiry stored privately for verified owner review only.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderEmail": { "type": "string", "minLength": 3, "maxLength": 180, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "inquiryType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "senderName", "senderEmail", "subject", "inquiryType",
+        "message", "isRead", "createdAt", "updatedAt"
       ]
     }
   },
   "firestore": {
     "/portfolio_site/{siteId}": {
-      "schema": {
-        "$ref": "#/entities/PortfolioSiteConfig"
-      },
-      "description": "Publicly readable portfolio configuration document ('main'), writable only by verified owner nvisit9@gmail.com."
+      "schema": { "$ref": "#/entities/PortfolioSiteConfig" },
+      "description": "Public global branding and settings document ('main')."
     },
     "/portfolio_media/{mediaId}": {
-      "schema": {
-        "$ref": "#/entities/PortfolioMedia"
-      },
-      "description": "Publicly readable individual media document referenced by portfolio_site/main, writable only by verified owner nvisit9@gmail.com."
+      "schema": { "$ref": "#/entities/PortfolioMedia" },
+      "description": "Publicly readable individual uploaded images/PDF blobs."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectRecord" },
+      "description": "Creative portfolio projects collection."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/ArticleRecord" },
+      "description": "Blog & Knowledge Hub articles collection."
+    },
+    "/loksewa_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/LoksewaNoteRecord" },
+      "description": "Loksewa preparation notes and model answers."
+    },
+    "/nrb_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NrbNoteRecord" },
+      "description": "Nepal Rastra Bank & banking study notes."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/ResourceRecord" },
+      "description": "Downloadable study resources manifest."
+    },
+    "/mcqs/{mcqId}": {
+      "schema": { "$ref": "#/entities/McqRecord" },
+      "description": "Interactive MCQ practice question bank."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessageRecord" },
+      "description": "Contact form inquiries writable by visitors, readable/manageable solely by owner."
     }
   }
 }

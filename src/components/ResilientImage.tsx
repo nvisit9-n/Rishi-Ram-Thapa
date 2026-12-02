@@ -5,6 +5,7 @@ interface ResilientImageProps {
   src: string;
   alt: string;
   title?: string;
+  fallbackLabel?: string;
   className?: string;
   priority?: boolean;
   revealOnView?: boolean;
@@ -15,6 +16,7 @@ export function ResilientImage({
   src,
   alt,
   title,
+  fallbackLabel,
   className = '',
   priority = false,
   revealOnView = true,
@@ -44,7 +46,7 @@ export function ResilientImage({
         } ${className}`}
       >
         <ImageOff className="w-6 h-6 mb-2 opacity-60" aria-hidden="true" />
-        <span className="text-xs font-medium max-w-xs">{title || alt}</span>
+        <span className="text-xs font-medium max-w-xs">{fallbackLabel || title || alt}</span>
       </div>
     );
   }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -492,14 +493,14 @@ export function ProjectDetailModal({
                   </a>
                 )}
 
-                <a
-                  href="#contact"
+                <Link
+                  to="/contact"
                   onClick={onClose}
                   className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[40px] text-xs font-semibold text-white bg-[var(--brand-accent)] hover:opacity-90 rounded-lg transition-opacity"
                 >
                   <span>Discuss Similar Work</span>
                   <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                </a>
+                </Link>
               </div>
             </div>
           </div>

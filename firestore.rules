@@ -23,21 +23,37 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 1 && slug.size() <= 180 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
     function isOwner() {
       return isSignedIn()
         && request.auth.token.email == 'nvisit9@gmail.com'
         && request.auth.token.email_verified == true;
     }
 
+    function isValidOwnerUidField(data) {
+      return data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid.size() <= 128
+        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isValidOptionalUrlRef(val, maxLen) {
       return val == null || (val is string && val.size() <= maxLen);
     }
 
+    function isValidStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidMapList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is map);
+    }
+
     function isValidSiteStrings(data) {
-      return data.ownerUid is string
-        && data.ownerUid == request.auth.uid
-        && data.ownerUid.size() <= 128
-        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+      return isValidOwnerUidField(data)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.tagline is string && data.tagline.size() <= 200
         && data.heroBadge is string && data.heroBadge.size() <= 160
@@ -55,14 +71,14 @@ service cloud.firestore {
         && data.about is map
         && data.initiative is map
         && data.socials is map
-        && data.highlights is list && data.highlights.size() <= 10 && (data.highlights.size() == 0 || data.highlights[0] is map)
-        && data.projects is list && data.projects.size() <= 40 && (data.projects.size() == 0 || data.projects[0] is map)
-        && data.services is list && data.services.size() <= 25 && (data.services.size() == 0 || data.services[0] is map)
-        && data.learningTracks is list && data.learningTracks.size() <= 15 && (data.learningTracks.size() == 0 || data.learningTracks[0] is map)
-        && data.articles is list && data.articles.size() <= 50 && (data.articles.size() == 0 || data.articles[0] is map)
-        && data.skills is list && data.skills.size() <= 30 && (data.skills.size() == 0 || data.skills[0] is map)
-        && data.customPages is list && data.customPages.size() <= 20 && (data.customPages.size() == 0 || data.customPages[0] is map)
-        && data.uploadedFiles is list && data.uploadedFiles.size() <= 40 && (data.uploadedFiles.size() == 0 || data.uploadedFiles[0] is map);
+        && isValidMapList(data.highlights, 10)
+        && isValidMapList(data.projects, 40)
+        && isValidMapList(data.services, 25)
+        && isValidMapList(data.learningTracks, 15)
+        && isValidMapList(data.articles, 50)
+        && isValidMapList(data.skills, 30)
+        && isValidMapList(data.customPages, 20)
+        && isValidMapList(data.uploadedFiles, 40);
     }
 
     function isValidPortfolioSite(data) {
@@ -91,17 +107,216 @@ service cloud.firestore {
       return data.keys().hasAll(['mediaId', 'ownerUid', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['mediaId', 'ownerUid', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'])
         && data.mediaId is string && data.mediaId == docId && isValidId(data.mediaId)
-        && data.ownerUid is string
-        && data.ownerUid == request.auth.uid
-        && data.ownerUid.size() <= 128
-        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidOwnerUidField(data)
         && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 100
         && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 900000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // Public portfolio configuration ('main' doc readable by all, writable ONLY by nvisit9@gmail.com)
+    function isValidProject(data, docId) {
+      return data.keys().hasAll([
+          'id', 'slug', 'ownerUid', 'title', 'category', 'shortDescription',
+          'fullBrief', 'clientLabel', 'yearLabel', 'deliverables', 'tools',
+          'imageUrl', 'galleryImages', 'thumbnailMode', 'thumbnailRatio',
+          'externalUrl', 'featured', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slug', 'ownerUid', 'title', 'category', 'shortDescription',
+          'fullBrief', 'clientLabel', 'yearLabel', 'deliverables', 'tools',
+          'imageUrl', 'galleryImages', 'thumbnailMode', 'thumbnailRatio',
+          'externalUrl', 'featured', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidOwnerUidField(data)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.shortDescription is string && data.shortDescription.size() <= 500
+        && data.fullBrief is string && data.fullBrief.size() <= 4000
+        && data.clientLabel is string && data.clientLabel.size() <= 120
+        && data.yearLabel is string && data.yearLabel.size() <= 40
+        && data.deliverables is string && data.deliverables.size() <= 240
+        && isValidStringList(data.tools, 15)
+        && data.imageUrl is string && data.imageUrl.size() <= 400
+        && isValidStringList(data.galleryImages, 12)
+        && data.thumbnailMode in ['single', 'collage']
+        && data.thumbnailRatio in ['4:3', '6:7', '1:1', '16:9']
+        && data.externalUrl is string && data.externalUrl.size() <= 400
+        && data.featured is bool
+        && data.sortOrder is number
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArticle(data, docId) {
+      return data.keys().hasAll([
+          'id', 'slug', 'ownerUid', 'section', 'title', 'subtitle', 'category',
+          'tags', 'featuredImage', 'excerpt', 'body', 'references', 'authorName',
+          'publishedDate', 'updatedDateLabel', 'readTime', 'status', 'publishAt',
+          'featured', 'seoTitle', 'seoDescription', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slug', 'ownerUid', 'section', 'title', 'subtitle', 'category',
+          'tags', 'featuredImage', 'excerpt', 'body', 'references', 'authorName',
+          'publishedDate', 'updatedDateLabel', 'readTime', 'status', 'publishAt',
+          'featured', 'seoTitle', 'seoDescription', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidOwnerUidField(data)
+        && data.section in ['blog', 'knowledge']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.subtitle is string && data.subtitle.size() <= 320
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && isValidStringList(data.tags, 12)
+        && data.featuredImage is string && data.featuredImage.size() <= 400
+        && data.excerpt is string && data.excerpt.size() <= 600
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 35000
+        && isValidMapList(data.references, 20)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.publishedDate is string && data.publishedDate.size() <= 40
+        && data.updatedDateLabel is string && data.updatedDateLabel.size() <= 40
+        && data.readTime is string && data.readTime.size() <= 40
+        && data.status in ['draft', 'published', 'scheduled']
+        && data.publishAt is string && data.publishAt.size() <= 40
+        && data.featured is bool
+        && data.seoTitle is string && data.seoTitle.size() <= 160
+        && data.seoDescription is string && data.seoDescription.size() <= 320
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoksewaNote(data, docId) {
+      return data.keys().hasAll([
+          'id', 'slug', 'ownerUid', 'subject', 'topic', 'noteType', 'title',
+          'questionPrompt', 'summary', 'content', 'keyTakeaways', 'references',
+          'publishedDate', 'updatedDateLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slug', 'ownerUid', 'subject', 'topic', 'noteType', 'title',
+          'questionPrompt', 'summary', 'content', 'keyTakeaways', 'references',
+          'publishedDate', 'updatedDateLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidOwnerUidField(data)
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 160
+        && data.noteType in ['note', 'model_answer_5', 'model_answer_10', 'practice_question']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.questionPrompt is string && data.questionPrompt.size() <= 600
+        && data.summary is string && data.summary.size() <= 600
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 35000
+        && isValidStringList(data.keyTakeaways, 15)
+        && isValidMapList(data.references, 15)
+        && data.publishedDate is string && data.publishedDate.size() <= 40
+        && data.updatedDateLabel is string && data.updatedDateLabel.size() <= 40
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNrbNote(data, docId) {
+      return data.keys().hasAll([
+          'id', 'slug', 'ownerUid', 'category', 'title', 'summary', 'content',
+          'contentClassification', 'officialSources', 'publishedDate',
+          'updatedDateLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slug', 'ownerUid', 'category', 'title', 'summary', 'content',
+          'contentClassification', 'officialSources', 'publishedDate',
+          'updatedDateLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidSlug(data.slug)
+        && isValidOwnerUidField(data)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 100
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() <= 600
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 35000
+        && data.contentClassification in ['educational_note', 'official_reference']
+        && isValidMapList(data.officialSources, 15)
+        && data.publishedDate is string && data.publishedDate.size() <= 40
+        && data.updatedDateLabel is string && data.updatedDateLabel.size() <= 40
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResource(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'title', 'description', 'category', 'subjectArea',
+          'fileName', 'sizeLabel', 'mediaRef', 'uploadedAt', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'title', 'description', 'category', 'subjectArea',
+          'fileName', 'sizeLabel', 'mediaRef', 'uploadedAt', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidOwnerUidField(data)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 600
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.subjectArea is string && data.subjectArea.size() <= 100
+        && data.fileName is string && data.fileName.size() <= 180
+        && data.sizeLabel is string && data.sizeLabel.size() <= 40
+        && data.mediaRef is string && data.mediaRef.size() <= 400
+        && data.uploadedAt is string && data.uploadedAt.size() <= 40
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMcq(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
+          'correctIndex', 'explanation', 'referenceLabel', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
+          'correctIndex', 'explanation', 'referenceLabel', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidOwnerUidField(data)
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 100
+        && data.difficulty in ['basic', 'intermediate', 'exam_level']
+        && data.question is string && data.question.size() >= 5 && data.question.size() <= 1000
+        && data.options is list && data.options.size() == 4 && data.options[0] is string
+        && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3
+        && data.explanation is string && data.explanation.size() <= 2000
+        && data.referenceLabel is string && data.referenceLabel.size() <= 200
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data, docId) {
+      return data.keys().hasAll([
+          'id', 'senderName', 'senderEmail', 'subject', 'inquiryType',
+          'message', 'isRead', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'senderName', 'senderEmail', 'subject', 'inquiryType',
+          'message', 'isRead', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.senderEmail is string && data.senderEmail.size() >= 3 && data.senderEmail.size() <= 180
+        && data.senderEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && data.inquiryType is string && data.inquiryType.size() >= 1 && data.inquiryType.size() <= 80
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 4000
+        && data.isRead is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Legacy/Global brand configuration ('main' doc readable by all, writable ONLY by nvisit9@gmail.com)
     match /portfolio_site/{siteId} {
       allow get: if isValidId(siteId) && siteId == 'main';
       allow list: if false;
@@ -131,7 +346,7 @@ service cloud.firestore {
       allow delete: if isOwner() && isValidId(siteId) && siteId == 'main';
     }
 
-    // Publicly readable uploaded media blobs referenced by media://{mediaId}, writable ONLY by nvisit9@gmail.com
+    // 2. Publicly readable uploaded media blobs referenced by media://{mediaId}
     match /portfolio_media/{mediaId} {
       allow get: if isValidId(mediaId);
       allow list: if false;
@@ -152,6 +367,189 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['mimeType', 'dataUrl', 'updatedAt']);
 
       allow delete: if isOwner() && isValidId(mediaId);
+    }
+
+    // 3. Portfolio Projects Collection
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId);
+      allow list: if resource.data.featured in [true, false];
+
+      allow create: if isOwner()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(projectId)
+        && isValidProject(incoming(), projectId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'category', 'shortDescription', 'fullBrief',
+          'clientLabel', 'yearLabel', 'deliverables', 'tools', 'imageUrl',
+          'galleryImages', 'thumbnailMode', 'thumbnailRatio', 'externalUrl',
+          'featured', 'sortOrder', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(projectId);
+    }
+
+    // 4. Articles & Knowledge Hub Collection
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner()
+        && isValidId(articleId)
+        && isValidArticle(incoming(), articleId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(articleId)
+        && isValidArticle(incoming(), articleId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'section', 'title', 'subtitle', 'category', 'tags',
+          'featuredImage', 'excerpt', 'body', 'references', 'authorName',
+          'publishedDate', 'updatedDateLabel', 'readTime', 'status',
+          'publishAt', 'featured', 'seoTitle', 'seoDescription', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(articleId);
+    }
+
+    // 5. Loksewa Notes & Model Answers Collection
+    match /loksewa_notes/{noteId} {
+      allow get: if isValidId(noteId) && (existing().status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner()
+        && isValidId(noteId)
+        && isValidLoksewaNote(incoming(), noteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(noteId)
+        && isValidLoksewaNote(incoming(), noteId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'subject', 'topic', 'noteType', 'title', 'questionPrompt',
+          'summary', 'content', 'keyTakeaways', 'references', 'publishedDate',
+          'updatedDateLabel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(noteId);
+    }
+
+    // 6. NRB & Banking Knowledge Collection
+    match /nrb_notes/{noteId} {
+      allow get: if isValidId(noteId) && (existing().status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner()
+        && isValidId(noteId)
+        && isValidNrbNote(incoming(), noteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(noteId)
+        && isValidNrbNote(incoming(), noteId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'category', 'title', 'summary', 'content',
+          'contentClassification', 'officialSources', 'publishedDate',
+          'updatedDateLabel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(noteId);
+    }
+
+    // 7. Study Resources Collection
+    match /resources/{resourceId} {
+      allow get: if isValidId(resourceId) && (existing().status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner()
+        && isValidId(resourceId)
+        && isValidResource(incoming(), resourceId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(resourceId)
+        && isValidResource(incoming(), resourceId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'category', 'subjectArea', 'fileName',
+          'sizeLabel', 'mediaRef', 'uploadedAt', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(resourceId);
+    }
+
+    // 8. MCQ Question Bank Collection
+    match /mcqs/{mcqId} {
+      allow get: if isValidId(mcqId) && (existing().status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcq(incoming(), mcqId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcq(incoming(), mcqId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'topic', 'difficulty', 'question', 'options', 'correctIndex',
+          'explanation', 'referenceLabel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(mcqId);
+    }
+
+    // 9. Contact Inquiries Collection (Public validated create, Owner-only PII read/manage)
+    match /contact_messages/{messageId} {
+      allow get: if isOwner() && isValidId(messageId);
+      allow list: if isOwner();
+
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming(), messageId)
+        && incoming().isRead == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(messageId)
+        && isValidContactMessage(incoming(), messageId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+
+      allow delete: if isOwner() && isValidId(messageId);
     }
   }
 }

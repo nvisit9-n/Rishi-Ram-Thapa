@@ -2,7 +2,15 @@ export type ProjectCategory =
   | 'Brand Identity & Logo Design'
   | 'Social Media Campaign Design'
   | 'Brochure & Print Design'
-  | 'Infographics & Data Visualization';
+  | 'Infographics & Data Visualization'
+  | 'Graphic Design'
+  | 'Logo and Branding'
+  | 'Social Media Design'
+  | 'Advertising Design'
+  | 'Print Design'
+  | 'Data Visualization'
+  | 'Video Editing'
+  | 'Digital Content Creation';
 
 export type ArticleCategory =
   | 'Banking'
@@ -12,10 +20,10 @@ export type ArticleCategory =
   | 'Research & Learning';
 
 export type DisplayFontOption =
+  | 'Manrope'
   | 'Plus Jakarta Sans'
   | 'Outfit'
   | 'Bricolage Grotesque'
-  | 'Manrope'
   | 'Playfair Display'
   | 'Fraunces'
   | 'Cormorant Garamond';
@@ -109,6 +117,7 @@ export const IMAGE_RATIO_VALUES: Record<ImageRatioOption, number> = {
 
 export interface PortfolioProject {
   id: string;
+  slug?: string;
   title: string;
   category: ProjectCategory;
   shortDescription: string;
@@ -116,11 +125,14 @@ export interface PortfolioProject {
   clientLabel: string;
   yearLabel: string;
   deliverables: string;
+  tools?: string[];
   imageUrl: string;
   galleryImages?: string[];
   thumbnailMode?: 'single' | 'collage';
   thumbnailRatio?: ImageRatioOption;
   externalUrl?: string;
+  featured?: boolean;
+  sortOrder?: number;
 }
 
 export interface LearningTrack {
@@ -155,6 +167,12 @@ export interface AboutProfile {
   skillsSummary: string;
   interestsSummary: string;
   careerGoalsPlaceholder: string;
+  personalJourney?: string;
+  experienceSummary?: string;
+  designExpertise?: string;
+  financeFocus?: string;
+  loksewaJourney?: string;
+  visionGoals?: string;
 }
 
 export interface SocialLinks {
@@ -163,6 +181,7 @@ export interface SocialLinks {
   linkedin: string;
   github: string;
   email: string;
+  location?: string;
 }
 
 export interface InitiativeConfig {
@@ -202,10 +221,10 @@ export interface PortfolioSiteData {
 }
 
 export const DISPLAY_FONT_OPTIONS: { label: string; value: DisplayFontOption; style: string }[] = [
+  { label: 'Manrope', value: 'Manrope', style: 'Precision Editorial Sans' },
   { label: 'Plus Jakarta Sans', value: 'Plus Jakarta Sans', style: 'Modern Corporate Sans' },
   { label: 'Outfit', value: 'Outfit', style: 'Clean Geometric Display' },
   { label: 'Bricolage Grotesque', value: 'Bricolage Grotesque', style: 'Expressive Neo-Grotesque' },
-  { label: 'Manrope', value: 'Manrope', style: 'Balanced Technical Sans' },
   { label: 'Playfair Display', value: 'Playfair Display', style: 'Editorial High-Contrast Serif' },
   { label: 'Fraunces', value: 'Fraunces', style: 'Warm Literary Serif' },
   { label: 'Cormorant Garamond', value: 'Cormorant Garamond', style: 'Classic Refined Serif' },
@@ -227,10 +246,10 @@ export const COLOR_PALETTE_PRESETS: {
   softSurfaceColor: string;
 }[] = [
   {
-    name: 'Corporate Navy & Royal Blue',
-    primaryColor: '#0B1933',
-    accentColor: '#1769E8',
-    softSurfaceColor: '#F5F7FB',
+    name: 'Executive Navy & Royal Blue',
+    primaryColor: '#101C32',
+    accentColor: '#2864D8',
+    softSurfaceColor: '#F8F9FC',
   },
   {
     name: 'Obsidian & Cobalt',
@@ -446,21 +465,21 @@ export const ARTICLE_CATEGORIES: ArticleCategory[] = [
 
 export const DEFAULT_SITE_DATA: PortfolioSiteData = {
   name: 'Rishi Ram Thapa',
-  tagline: 'Designing Ideas. Learning Every Day.',
-  heroBadge: 'Designer · Learner · Research Enthusiast',
+  tagline: 'Creativity. Knowledge. Growth.',
+  heroBadge: 'Creativity. Knowledge. Growth.',
   heroIntro:
-    "I'm Rishi Ram Thapa — a Graphic Designer and Loksewa Aspirant, passionate about creativity, knowledge and meaningful impact.",
+    "I'm Rishi Ram Thapa — a Graphic Designer and Finance Learner with a passion for creativity, knowledge, banking and public service.",
   brandStatement:
-    "I'm Rishi Ram Thapa — a Graphic Designer and dedicated learner passionate about creativity, knowledge, management, banking, economics and meaningful impact.",
-  footerTagline: 'Creative Thinking. Continuous Learning. Meaningful Impact.',
+    "I'm Rishi Ram Thapa — a Graphic Designer, Finance Learner, and Loksewa Aspirant dedicated to purposeful visual craft, banking literacy, and continuous research.",
+  footerTagline: 'Designing Ideas. Learning Every Day.',
   portraitDataUrl: null,
   cvFileName: null,
   cvDataUrl: null,
   theme: {
-    primaryColor: '#0B1933',
-    accentColor: '#1769E8',
-    softSurfaceColor: '#F5F7FB',
-    displayFont: 'Plus Jakarta Sans',
+    primaryColor: '#101C32',
+    accentColor: '#2864D8',
+    softSurfaceColor: '#F8F9FC',
+    displayFont: 'Manrope',
     bodyFont: 'DM Sans',
     bodySizePx: 16,
     lineHeight: 1.65,
@@ -546,15 +565,27 @@ export const DEFAULT_SITE_DATA: PortfolioSiteData = {
   ],
   about: {
     introduction:
-      'I am Rishi Ram Thapa, a creative Graphic Designer and dedicated learner. My interests extend beyond visual communication into management, banking, economics, research and continuous personal development.',
+      'I am Rishi Ram Thapa, a Graphic Designer, Finance Learner, and Loksewa Aspirant committed to pairing visual clarity with disciplined analytical study across banking, economics, and public administration.',
     educationPlaceholder:
-      'Add your academic degree, university or board, and graduation year via the Site Customizer (kept blank until verified details are provided).',
+      'Update academic credentials, university/board, and completion year directly from Admin Dashboard -> Site Settings (left factual without fabricated entries).',
     skillsSummary:
-      'Brand identity systems, editorial layout, visual storytelling, social campaign architecture, data visualization, and foundational office productivity tools.',
+      'Brand identity systems, social media campaign design, print layout, data visualization, and clear visual communication using Adobe Creative Cloud, Figma, and Canva.',
     interestsSummary:
-      'Management systems, Nepalese banking & financial literacy, macroeconomic policy, Loksewa public service preparation, and structured analytical writing.',
+      'Nepal Rastra Bank monetary policy, commercial banking systems, fiscal policy, constitutional governance, and structured public service preparation.',
     careerGoalsPlaceholder:
-      'Combining visual communication expertise with disciplined preparation for banking and public service examinations while building educational resources.',
+      'Combining visual communication expertise with disciplined preparation for banking and public service examinations while building practical study resources.',
+    personalJourney:
+      'My work sits at the intersection of creative communication and public-sector & financial learning—believing that clear visuals and structured notes help ideas travel farther.',
+    experienceSummary:
+      'Hands-on freelance and digital creative design across branding, social campaigns, consultancy visuals, and seasonal cultural design suites published on Behance.',
+    designExpertise:
+      'Focusing on Swiss typographic hierarchy, institutional color restraint, brand consistency, print-ready brochures, and scannable data communication.',
+    financeFocus:
+      'Dedicated self-study and structured note-making around Nepal Rastra Bank directives, BAFIA 2073, fiscal indicators, and macroeconomic literacy.',
+    loksewaJourney:
+      'Systematic preparation across Public Administration, Constitution of Nepal, Governance, Management, and 5-mark / 10-mark analytical answer writing.',
+    visionGoals:
+      'To build enduring creative work, contribute meaningfully through banking or public service, and share well-organized, verifiable knowledge resources.',
   },
   learningTracks: [
     {

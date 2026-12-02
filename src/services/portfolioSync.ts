@@ -165,7 +165,7 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
   };
 }
 
-async function ensureMediaStored(
+export async function ensureMediaStored(
   dataUrl: string,
   ownerUid: string,
   mediaCache: Map<string, string>
@@ -210,7 +210,7 @@ async function ensureMediaStored(
   }
 }
 
-async function resolveMediaRef(
+export async function resolveMediaRef(
   value: string | null,
   mediaCache: Map<string, string>
 ): Promise<string | null> {
