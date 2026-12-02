@@ -294,6 +294,7 @@ export default function App() {
           hasCv={Boolean(siteData.cvDataUrl)}
           onDownloadCv={handleDownloadCvAction}
           onOpenCustomizer={() => openEditor('theme')}
+          onOpenOwnerAuth={() => setOwnerAuthOpen(true)}
           customPages={siteData.customPages}
           activePageId={activeCustomPage ? activeCustomPage.id : 'home'}
           onSelectPage={handleSelectPage}

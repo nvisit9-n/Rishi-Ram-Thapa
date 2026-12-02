@@ -43,10 +43,20 @@ export function OwnerAuthModal({ isOpen, onClose }: OwnerAuthModalProps) {
       }
       onClose();
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Google sign-in could not be completed.';
-      if (!message.includes('popup-closed-by-user')) {
-        setErrorMsg('Sign-in cancelled or blocked. Please allow the Google sign-in popup.');
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        setErrorMsg(
+          `Domain "${window.location.hostname}" is not authorized yet in Firebase Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMsg('Sign-in popup was blocked by your browser. Please allow popups and try again.');
+      } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        const message =
+          error instanceof Error ? error.message : 'Google sign-in could not be completed.';
+        setErrorMsg(message);
       }
     } finally {
       setLoading(false);

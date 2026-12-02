@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Menu, Moon, SlidersHorizontal, Sun, X } from 'lucide-react';
+import { Download, Lock, Menu, Moon, SlidersHorizontal, Sun, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CustomPage } from '../data/siteData';
 import { CORPORATE_EASE } from './MotionPrimitives';
@@ -12,6 +12,7 @@ interface NavbarProps {
   hasCv: boolean;
   onDownloadCv: () => void;
   onOpenCustomizer: () => void;
+  onOpenOwnerAuth: () => void;
   customPages: CustomPage[];
   activePageId: string;
   onSelectPage: (pageId: string, sectionAnchor?: string) => void;
@@ -34,6 +35,7 @@ export function Navbar({
   hasCv,
   onDownloadCv,
   onOpenCustomizer,
+  onOpenOwnerAuth,
   customPages,
   activePageId,
   onSelectPage,
@@ -120,15 +122,26 @@ export function Navbar({
 
         {/* Zone 3: Restrained Action Group */}
         <div className="flex items-center gap-2 shrink-0">
-          {isOwner && (
+          {isOwner ? (
             <button
               type="button"
               onClick={onOpenCustomizer}
-              title="Site Studio — Customize Colors, Fonts, Pages & Content"
+              title="Edit Site — Customize Colors, Fonts, Pages, Images & Content"
               aria-label="Open Site Customizer"
-              className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-md border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-[var(--brand-accent)] hover:border-slate-300 dark:hover:border-slate-700 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 shrink-0"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-md border border-[var(--brand-accent)]/40 bg-[var(--brand-accent)]/10 text-[var(--brand-accent)] hover:bg-[var(--brand-accent)] hover:text-white hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Edit Site</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenOwnerAuth}
+              title="Owner Login (nvisit9@gmail.com)"
+              aria-label="Owner Login"
+              className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-md border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-[var(--brand-accent)] hover:border-slate-300 dark:hover:border-slate-700 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
 
@@ -204,18 +217,30 @@ export function Navbar({
             </button>
           ))}
 
-          <div className={`pt-3 border-t border-slate-200 dark:border-slate-800 grid gap-2.5 ${isOwner ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {isOwner && (
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-2.5">
+            {isOwner ? (
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   onOpenCustomizer();
                 }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold text-[var(--brand-accent)] border border-[var(--brand-accent)]/40 bg-[var(--brand-accent)]/10 rounded-md"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit Site</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenOwnerAuth();
+                }}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold text-[var(--brand-primary)] dark:text-white border border-slate-200 dark:border-slate-700 rounded-md"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
-                <span>Customize</span>
+                <Lock className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
+                <span>Owner Login</span>
               </button>
             )}
             <button
