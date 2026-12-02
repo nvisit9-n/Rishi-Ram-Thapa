@@ -99,14 +99,16 @@ export function InsightsSection({
                   onClick={() => onSelectArticle(article)}
                   className="text-left flex flex-col flex-1 focus-visible:outline-2 focus-visible:outline-[var(--brand-accent)] focus-visible:outline-offset-[-2px]"
                 >
-                  <div className="aspect-[16/10] w-full bg-slate-100 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 overflow-hidden">
-                    <ResilientImage
-                      src={article.imageUrl}
-                      alt={article.title}
-                      title={article.title}
-                      className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-                    />
-                  </div>
+                  {article.imageUrl && (
+                    <div className="aspect-[16/10] w-full bg-slate-100 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                      <ResilientImage
+                        src={article.imageUrl}
+                        alt={article.title}
+                        title={article.title}
+                        className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+                      />
+                    </div>
+                  )}
 
                   <div className="p-5 flex flex-col flex-1 justify-between space-y-4">
                     <div>

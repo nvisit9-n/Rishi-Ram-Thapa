@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, User } from 'lucide-react';
+import { ArrowRight, Pencil, Trash2, User } from 'lucide-react';
 import { motion } from 'motion/react';
 import { HeadingScaleOption, SocialLinks } from '../data/siteData';
 import { CORPORATE_EASE } from './MotionPrimitives';
@@ -15,6 +15,7 @@ interface HeroSectionProps {
   headingScale: HeadingScaleOption;
   isOwner: boolean;
   onOpenPortraitEditor: () => void;
+  onDeletePortrait?: () => void;
   onConfigureSocials: () => void;
 }
 
@@ -28,10 +29,12 @@ export function HeroSection({
   headingScale,
   isOwner,
   onOpenPortraitEditor,
+  onDeletePortrait,
   onConfigureSocials,
 }: HeroSectionProps) {
   const portraitImgRef = useRef<HTMLImageElement | null>(null);
   const [loadedPortraitSrc, setLoadedPortraitSrc] = useState<string | null>(null);
+  const [confirmDeletePortrait, setConfirmDeletePortrait] = useState(false);
   const isPortraitLoaded = Boolean(portraitDataUrl && loadedPortraitSrc === portraitDataUrl);
 
   useEffect(() => {
@@ -39,6 +42,7 @@ export function HeroSection({
     if (portraitDataUrl && el && el.complete && el.naturalWidth > 0) {
       setLoadedPortraitSrc(portraitDataUrl);
     }
+    setConfirmDeletePortrait(false);
   }, [portraitDataUrl]);
 
   const headlineClass =
@@ -366,6 +370,49 @@ export function HeroSection({
                   </motion.div>
                 )}
               </div>
+
+              {isOwner && portraitDataUrl && onDeletePortrait && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 relative z-10">
+                  <button
+                    type="button"
+                    onClick={onOpenPortraitEditor}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--brand-primary)] dark:text-slate-200 bg-white/90 dark:bg-[#060E1F]/90 border border-slate-200 dark:border-slate-700 hover:border-[var(--brand-accent)] rounded-md transition-colors"
+                  >
+                    <Pencil className="w-3 h-3 text-[var(--brand-accent)]" aria-hidden="true" />
+                    <span>Edit Photo</span>
+                  </button>
+                  {confirmDeletePortrait ? (
+                    <div className="inline-flex items-center gap-1 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-md px-2 py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeletePortrait(false);
+                          onDeletePortrait();
+                        }}
+                        className="text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:underline px-1"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeletePortrait(false)}
+                        className="text-[11px] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white px-1"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeletePortrait(true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 bg-white/90 dark:bg-[#060E1F]/90 border border-slate-200 dark:border-slate-700 hover:border-rose-400 rounded-md transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      <span>Delete Photo</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Handwritten Signature Draw Reveal */}

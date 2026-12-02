@@ -219,6 +219,9 @@ export function applyCachedMediaRefs(
     projects: siteData.projects.map((p) => ({
       ...p,
       imageUrl: strFromCache(p.imageUrl),
+      galleryImages: Array.isArray(p.galleryImages)
+        ? p.galleryImages.map((g) => strFromCache(g)).filter(Boolean)
+        : undefined,
     })),
     articles: siteData.articles.map((a) => ({
       ...a,
@@ -261,6 +264,9 @@ export async function hydrateSiteDataMedia(
       siteData.projects.map(async (p) => ({
         ...p,
         imageUrl: await resolveStr(p.imageUrl),
+        galleryImages: Array.isArray(p.galleryImages)
+          ? (await Promise.all(p.galleryImages.map((g) => resolveStr(g)))).filter(Boolean)
+          : undefined,
       }))
     ),
     Promise.all(
@@ -324,10 +330,25 @@ export async function saveSiteDataToFirestore(
     data.cvDataUrl ? ensureMediaStored(data.cvDataUrl, ownerUid, mediaCache) : Promise.resolve(null),
     extStr(data.initiative.imageUrl),
     Promise.all(
-      data.projects.slice(0, 40).map(async (p) => ({
-        ...p,
-        imageUrl: clampString(await extStr(p.imageUrl), 400),
-      }))
+      data.projects.slice(0, 40).map(async (p) => {
+        const storedGallery = Array.isArray(p.galleryImages)
+          ? (
+              await Promise.all(
+                p.galleryImages
+                  .slice(0, 12)
+                  .filter(Boolean)
+                  .map(async (g) => clampString(await extStr(g), 400))
+              )
+            ).filter(Boolean)
+          : undefined;
+        return {
+          ...p,
+          imageUrl: clampString(await extStr(p.imageUrl), 400),
+          ...(storedGallery && storedGallery.length > 0
+            ? { galleryImages: storedGallery }
+            : {}),
+        };
+      })
     ),
     Promise.all(
       data.articles.slice(0, 50).map(async (a) => ({

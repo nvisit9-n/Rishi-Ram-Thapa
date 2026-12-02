@@ -98,6 +98,15 @@ export interface HighlightItem {
   note: string;
 }
 
+export type ImageRatioOption = '4:3' | '6:7' | '1:1' | '16:9';
+
+export const IMAGE_RATIO_VALUES: Record<ImageRatioOption, number> = {
+  '6:7': 6 / 7,
+  '1:1': 1,
+  '4:3': 4 / 3,
+  '16:9': 16 / 9,
+};
+
 export interface PortfolioProject {
   id: string;
   title: string;
@@ -108,6 +117,9 @@ export interface PortfolioProject {
   yearLabel: string;
   deliverables: string;
   imageUrl: string;
+  galleryImages?: string[];
+  thumbnailMode?: 'single' | 'collage';
+  thumbnailRatio?: ImageRatioOption;
   externalUrl?: string;
 }
 

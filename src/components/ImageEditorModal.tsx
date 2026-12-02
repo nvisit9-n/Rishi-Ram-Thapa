@@ -311,7 +311,12 @@ export function ImageEditorModal({
                 onWheel={handleWheelZoom}
                 style={{
                   aspectRatio: String(selectedAspect),
-                  maxWidth: shape === 'circle' ? '280px' : '460px',
+                  maxWidth:
+                    shape === 'circle'
+                      ? '280px'
+                      : selectedAspect < 1
+                        ? '320px'
+                        : '460px',
                 }}
                 className={`relative w-full overflow-hidden border-2 border-[var(--brand-accent)] bg-slate-900 select-none touch-none ${
                   shape === 'circle' ? 'rounded-full' : 'rounded-lg'
@@ -454,8 +459,9 @@ export function ImageEditorModal({
               </div>
 
               {shape !== 'circle' && (
-                <div className="flex items-center gap-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   {[
+                    { label: '6:7', ratio: 6 / 7 },
                     { label: '1:1', ratio: 1 },
                     { label: '4:3', ratio: 4 / 3 },
                     { label: '16:9', ratio: 16 / 9 },
@@ -465,7 +471,7 @@ export function ImageEditorModal({
                       type="button"
                       onClick={() => setSelectedAspect(opt.ratio)}
                       className={`px-2.5 py-1.5 rounded-md font-mono text-[11px] font-medium border transition-colors ${
-                        Math.abs(selectedAspect - opt.ratio) < 0.05
+                        Math.abs(selectedAspect - opt.ratio) < 0.02
                           ? 'bg-[var(--brand-accent)] text-white border-[var(--brand-accent)]'
                           : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                       }`}

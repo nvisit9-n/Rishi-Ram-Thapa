@@ -1,9 +1,12 @@
 import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   FileText,
   ImagePlus,
+  Layers,
   Plus,
   RotateCcw,
   Trash2,
@@ -24,6 +27,8 @@ import {
   DISPLAY_FONT_OPTIONS,
   DisplayFontOption,
   HeadingScaleOption,
+  IMAGE_RATIO_VALUES,
+  ImageRatioOption,
   PROJECT_CATEGORIES,
   PortfolioProject,
   PortfolioSiteData,
@@ -32,7 +37,7 @@ import {
   SectionVisibility,
   ServiceItem,
 } from '../data/siteData';
-import { formatFileSize, readFileAsDataUrl } from '../utils/fileHelpers';
+import { formatFileSize, processUploadedImage, readFileAsDataUrl } from '../utils/fileHelpers';
 import { CropShape, ImageEditorModal } from './ImageEditorModal';
 
 export type EditorTab =
@@ -75,6 +80,8 @@ export function ContentStudioModal({
   const [activeTab, setActiveTab] = useState<EditorTab>(initialTab);
   const [importError, setImportError] = useState<string | null>(null);
   const [imageEditorTarget, setImageEditorTarget] = useState<ImageEditorTarget | null>(null);
+  const [galleryUrlDrafts, setGalleryUrlDrafts] = useState<Record<string, string>>({});
+  const [uploadingProjectGalleryId, setUploadingProjectGalleryId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const cvInputRef = useRef<HTMLInputElement | null>(null);
   const resourceInputRef = useRef<HTMLInputElement | null>(null);
@@ -140,8 +147,53 @@ export function ContentStudioModal({
       yearLabel: '2026',
       deliverables: 'Logo · Layout · Guidelines',
       imageUrl: '/src/assets/images/work_brand_system_1795686586530.jpg',
+      galleryImages: [],
+      thumbnailMode: 'single',
     };
     onUpdate({ ...data, projects: [nextProject, ...data.projects] });
+  };
+
+  const handleAddMultipleProjectImages = async (
+    event: ChangeEvent<HTMLInputElement>,
+    projectIndex: number
+  ) => {
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0) return;
+
+    const proj = data.projects[projectIndex];
+    if (!proj) return;
+
+    setUploadingProjectGalleryId(proj.id);
+    try {
+      const processedUrls: string[] = [];
+      for (const file of files.slice(0, 12)) {
+        const compressed = await processUploadedImage(file, 1280, 0.84);
+        if (compressed) processedUrls.push(compressed);
+      }
+
+      if (processedUrls.length > 0) {
+        const next = [...data.projects];
+        const existingGallery = Array.isArray(proj.galleryImages) ? proj.galleryImages : [];
+
+        if (!proj.imageUrl) {
+          const [coverUrl, ...restUrls] = processedUrls;
+          next[projectIndex] = {
+            ...proj,
+            imageUrl: coverUrl,
+            galleryImages: [...existingGallery, ...restUrls].slice(0, 12),
+          };
+        } else {
+          next[projectIndex] = {
+            ...proj,
+            galleryImages: [...existingGallery, ...processedUrls].slice(0, 12),
+          };
+        }
+        onUpdate({ ...data, projects: next });
+      }
+    } finally {
+      setUploadingProjectGalleryId(null);
+      event.target.value = '';
+    }
   };
 
   const handleAddArticle = () => {
@@ -1132,9 +1184,34 @@ export function ContentStudioModal({
           {activeTab === 'projects' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
-                  Upload, replace, or delete project images and Behance links
-                </span>
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-[#64748B] dark:text-slate-400 block">
+                    Upload, replace, or delete project images and Behance links
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400">
+                      Set All Cards Ratio:
+                    </span>
+                    {(['4:3', '6:7', '1:1', '16:9'] as ImageRatioOption[]).map((ratioOpt) => (
+                      <button
+                        key={`bulk-ratio-${ratioOpt}`}
+                        type="button"
+                        onClick={() =>
+                          onUpdate({
+                            ...data,
+                            projects: data.projects.map((p) => ({
+                              ...p,
+                              thumbnailRatio: ratioOpt,
+                            })),
+                          })
+                        }
+                        className="px-2 py-0.5 text-[11px] font-mono font-semibold text-[var(--brand-primary)] dark:text-slate-200 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)] rounded"
+                      >
+                        {ratioOpt === '6:7' ? '6:7 (6×7)' : ratioOpt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1189,7 +1266,17 @@ export function ContentStudioModal({
 
                   {/* Thumbnail Upload / Zoom / Delete Row */}
                   <div className="flex flex-wrap items-center gap-4 p-3 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 rounded-lg">
-                    <div className="w-20 h-14 rounded-md overflow-hidden bg-slate-100 dark:bg-slate-900 border border-[#E8EDF4] dark:border-slate-700 shrink-0 flex items-center justify-center">
+                    <div
+                      className={`rounded-md overflow-hidden bg-slate-100 dark:bg-slate-900 border border-[#E8EDF4] dark:border-slate-700 shrink-0 flex items-center justify-center ${
+                        proj.thumbnailRatio === '6:7'
+                          ? 'w-16 aspect-[6/7]'
+                          : proj.thumbnailRatio === '1:1'
+                            ? 'w-16 h-16'
+                            : proj.thumbnailRatio === '16:9'
+                              ? 'w-24 aspect-video'
+                              : 'w-20 h-14'
+                      }`}
+                    >
                       {proj.imageUrl ? (
                         <img
                           src={proj.imageUrl}
@@ -1211,7 +1298,8 @@ export function ContentStudioModal({
                           onChange={(e) =>
                             handleImagePickAndZoom(e, {
                               title: `Zoom & Crop: ${proj.title}`,
-                              aspectRatio: 4 / 3,
+                              aspectRatio:
+                                IMAGE_RATIO_VALUES[proj.thumbnailRatio || '4:3'],
                               shape: 'rect',
                               onSave: (url) => {
                                 const next = [...data.projects];
@@ -1230,7 +1318,8 @@ export function ContentStudioModal({
                               setImageEditorTarget({
                                 title: `Zoom & Crop: ${proj.title}`,
                                 imageUrl: proj.imageUrl,
-                                aspectRatio: 4 / 3,
+                                aspectRatio:
+                                  IMAGE_RATIO_VALUES[proj.thumbnailRatio || '4:3'],
                                 shape: 'rect',
                                 onSave: (url) => {
                                   const next = [...data.projects];
@@ -1264,6 +1353,279 @@ export function ContentStudioModal({
                         </>
                       )}
                     </div>
+                  </div>
+
+                  {/* Card Thumbnail Display Mode & Image Frame Ratio */}
+                  <div className="p-3 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 rounded-lg space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-semibold text-[#0B1933] dark:text-white flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
+                          <span>Thumbnail Display Style</span>
+                        </p>
+                        <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                          Choose single cover photo or multi-image collage on Featured Works cards.
+                        </p>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-[#E8EDF4] dark:border-slate-700 bg-[#F5F7FB] dark:bg-[#060E1F] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...data.projects];
+                            next[idx] = { ...proj, thumbnailMode: 'single' };
+                            onUpdate({ ...data, projects: next });
+                          }}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                            (proj.thumbnailMode || 'single') === 'single'
+                              ? 'bg-white dark:bg-[#0B1933] text-[var(--brand-primary)] dark:text-white shadow-xs'
+                              : 'text-[#64748B] dark:text-slate-400 hover:text-[#0B1933] dark:hover:text-white'
+                          }`}
+                        >
+                          Single Cover
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...data.projects];
+                            next[idx] = { ...proj, thumbnailMode: 'collage' };
+                            onUpdate({ ...data, projects: next });
+                          }}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                            proj.thumbnailMode === 'collage'
+                              ? 'bg-white dark:bg-[#0B1933] text-[var(--brand-primary)] dark:text-white shadow-xs'
+                              : 'text-[#64748B] dark:text-slate-400 hover:text-[#0B1933] dark:hover:text-white'
+                          }`}
+                        >
+                          Multiple Collage
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[#E8EDF4] dark:border-slate-800">
+                      <div>
+                        <p className="text-xs font-semibold text-[#0B1933] dark:text-white">
+                          Image Frame Ratio
+                        </p>
+                        <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                          Set card box proportion (4:3 standard, 6:7 portrait 6×7 inch, 1:1 square, 16:9 wide).
+                        </p>
+                      </div>
+                      <div className="inline-flex flex-wrap rounded-lg border border-[#E8EDF4] dark:border-slate-700 bg-[#F5F7FB] dark:bg-[#060E1F] p-0.5">
+                        {(['4:3', '6:7', '1:1', '16:9'] as ImageRatioOption[]).map(
+                          (ratioOpt) => (
+                            <button
+                              key={`${proj.id}-ratio-${ratioOpt}`}
+                              type="button"
+                              onClick={() => {
+                                const next = [...data.projects];
+                                next[idx] = { ...proj, thumbnailRatio: ratioOpt };
+                                onUpdate({ ...data, projects: next });
+                              }}
+                              className={`px-2.5 py-1 text-[11px] font-mono font-semibold rounded-md transition-colors ${
+                                (proj.thumbnailRatio || '4:3') === ratioOpt
+                                  ? 'bg-white dark:bg-[#0B1933] text-[var(--brand-primary)] dark:text-white shadow-xs'
+                                  : 'text-[#64748B] dark:text-slate-400 hover:text-[#0B1933] dark:hover:text-white'
+                              }`}
+                            >
+                              {ratioOpt === '6:7' ? '6:7 (6×7)' : ratioOpt}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Multi-Image Project Gallery Upload & Management */}
+                  <div className="p-3 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 rounded-lg space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#0B1933] dark:text-white">
+                          Additional Gallery Images ({(proj.galleryImages || []).length}/12)
+                        </p>
+                        <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                          Shown in full view when visitors open this work (and in Collage thumbnail mode).
+                        </p>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 rounded-lg cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {uploadingProjectGalleryId === proj.id
+                            ? 'Uploading...'
+                            : 'Upload Multiple Images'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => handleAddMultipleProjectImages(e, idx)}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <input
+                        type="url"
+                        value={galleryUrlDrafts[proj.id] || ''}
+                        onChange={(e) =>
+                          setGalleryUrlDrafts((prev) => ({
+                            ...prev,
+                            [proj.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Paste additional image URL (https://...)"
+                        className={inputClass}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rawUrl = (galleryUrlDrafts[proj.id] || '').trim();
+                          if (!rawUrl) return;
+                          const next = [...data.projects];
+                          const currentGallery = Array.isArray(proj.galleryImages)
+                            ? proj.galleryImages
+                            : [];
+                          if (!proj.imageUrl) {
+                            next[idx] = { ...proj, imageUrl: rawUrl };
+                          } else {
+                            next[idx] = {
+                              ...proj,
+                              galleryImages: [...currentGallery, rawUrl].slice(0, 12),
+                            };
+                          }
+                          onUpdate({ ...data, projects: next });
+                          setGalleryUrlDrafts((prev) => ({ ...prev, [proj.id]: '' }));
+                        }}
+                        className="shrink-0 inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-[var(--brand-primary)] dark:text-white border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] rounded-lg"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Add URL</span>
+                      </button>
+                    </div>
+
+                    {(proj.galleryImages || []).length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 pt-1">
+                        {(proj.galleryImages || []).map((gUrl, gIdx) => (
+                          <div
+                            key={`${proj.id}-gal-${gIdx}`}
+                            className="group relative rounded-lg border border-[#E8EDF4] dark:border-slate-700 bg-[#F5F7FB] dark:bg-[#060E1F] overflow-hidden"
+                          >
+                            <div
+                              className={`w-full overflow-hidden bg-slate-100 dark:bg-slate-900 ${
+                                proj.thumbnailRatio === '6:7'
+                                  ? 'aspect-[6/7]'
+                                  : proj.thumbnailRatio === '1:1'
+                                    ? 'aspect-square'
+                                    : proj.thumbnailRatio === '16:9'
+                                      ? 'aspect-video'
+                                      : 'aspect-[4/3]'
+                              }`}
+                            >
+                              <img
+                                src={gUrl}
+                                alt={`${proj.title} gallery ${gIdx + 2}`}
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                            <div className="p-1.5 flex items-center justify-between gap-1 border-t border-[#E8EDF4] dark:border-slate-800 bg-white dark:bg-[#0B1933]">
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={gIdx === 0}
+                                  onClick={() => {
+                                    const arr = [...(proj.galleryImages || [])];
+                                    const [moved] = arr.splice(gIdx, 1);
+                                    arr.splice(gIdx - 1, 0, moved);
+                                    const next = [...data.projects];
+                                    next[idx] = { ...proj, galleryImages: arr };
+                                    onUpdate({ ...data, projects: next });
+                                  }}
+                                  aria-label="Move image left"
+                                  className="p-1 text-[#64748B] hover:text-[#0B1933] dark:hover:text-white disabled:opacity-30"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={gIdx === (proj.galleryImages || []).length - 1}
+                                  onClick={() => {
+                                    const arr = [...(proj.galleryImages || [])];
+                                    const [moved] = arr.splice(gIdx, 1);
+                                    arr.splice(gIdx + 1, 0, moved);
+                                    const next = [...data.projects];
+                                    next[idx] = { ...proj, galleryImages: arr };
+                                    onUpdate({ ...data, projects: next });
+                                  }}
+                                  aria-label="Move image right"
+                                  className="p-1 text-[#64748B] hover:text-[#0B1933] dark:hover:text-white disabled:opacity-30"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const arr = [...(proj.galleryImages || [])];
+                                    const picked = arr[gIdx];
+                                    if (proj.imageUrl) {
+                                      arr[gIdx] = proj.imageUrl;
+                                    } else {
+                                      arr.splice(gIdx, 1);
+                                    }
+                                    const next = [...data.projects];
+                                    next[idx] = { ...proj, imageUrl: picked, galleryImages: arr };
+                                    onUpdate({ ...data, projects: next });
+                                  }}
+                                  title="Make cover image"
+                                  className="px-1.5 py-0.5 text-[10px] font-semibold text-[var(--brand-primary)] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] rounded"
+                                >
+                                  Cover
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setImageEditorTarget({
+                                      title: `Zoom & Crop: ${proj.title} (#${gIdx + 2})`,
+                                      imageUrl: gUrl,
+                                      aspectRatio:
+                                        IMAGE_RATIO_VALUES[proj.thumbnailRatio || '4:3'],
+                                      shape: 'rect',
+                                      onSave: (croppedUrl) => {
+                                        const arr = [...(proj.galleryImages || [])];
+                                        arr[gIdx] = croppedUrl;
+                                        const next = [...data.projects];
+                                        next[idx] = { ...proj, galleryImages: arr };
+                                        onUpdate({ ...data, projects: next });
+                                      },
+                                    })
+                                  }
+                                  aria-label="Zoom and crop gallery image"
+                                  className="p-1 text-[var(--brand-accent)] hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
+                                >
+                                  <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const arr = (proj.galleryImages || []).filter(
+                                      (_, i) => i !== gIdx
+                                    );
+                                    const next = [...data.projects];
+                                    next[idx] = { ...proj, galleryImages: arr };
+                                    onUpdate({ ...data, projects: next });
+                                  }}
+                                  aria-label="Remove gallery image"
+                                  className="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1815,6 +2177,17 @@ export function ContentStudioModal({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
+                  <div className="w-20 h-14 rounded-md overflow-hidden bg-slate-100 dark:bg-slate-900 border border-[#E8EDF4] dark:border-slate-700 shrink-0 flex items-center justify-center">
+                    {data.initiative.imageUrl ? (
+                      <img
+                        src={data.initiative.imageUrl}
+                        alt={data.initiative.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-[#64748B]">No Image</span>
+                    )}
+                  </div>
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-700 rounded-lg cursor-pointer hover:border-[var(--brand-accent)]">
                     <ImagePlus className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
                     <span>{data.initiative.imageUrl ? 'Change Initiative Image' : 'Upload Image'}</span>
@@ -1871,9 +2244,10 @@ export function ContentStudioModal({
                             initiative: { ...data.initiative, imageUrl: '' },
                           })
                         }
-                        className="text-xs font-medium text-rose-600 hover:underline"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg"
                       >
-                        Delete Initiative Image
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Delete Image</span>
                       </button>
                     </>
                   )}

@@ -5,6 +5,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import {
   ArticleItem,
   DEFAULT_SITE_DATA,
+  IMAGE_RATIO_VALUES,
   LearningTrack,
   PortfolioProject,
   PortfolioSiteData,
@@ -392,10 +393,62 @@ export default function App() {
     handleSelectPage('home', '#contact');
   };
 
+  const handleDeleteProjectImage = (projectId: string, imageUrlToDelete: string) => {
+    if (!isOwner || !imageUrlToDelete) return;
+    const nextProjects = siteData.projects.map((p) => {
+      if (p.id !== projectId) return p;
+      const currentGallery = Array.isArray(p.galleryImages) ? p.galleryImages : [];
+      if (p.imageUrl === imageUrlToDelete) {
+        const remainingGallery = currentGallery.filter((img) => img !== imageUrlToDelete);
+        const [nextCover, ...restGallery] = remainingGallery;
+        return {
+          ...p,
+          imageUrl: nextCover || '',
+          galleryImages: restGallery,
+        };
+      }
+      return {
+        ...p,
+        galleryImages: currentGallery.filter((img) => img !== imageUrlToDelete),
+      };
+    });
+    persistData({ ...siteData, projects: nextProjects });
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    if (!isOwner) return;
+    persistData({
+      ...siteData,
+      projects: siteData.projects.filter((p) => p.id !== projectId),
+    });
+    if (selectedProject?.id === projectId) {
+      setSelectedProject(null);
+    }
+  };
+
+  const handleDeleteArticleImage = (articleId: string) => {
+    if (!isOwner) return;
+    const nextArticles = siteData.articles.map((art) =>
+      art.id === articleId ? { ...art, imageUrl: '' } : art
+    );
+    persistData({ ...siteData, articles: nextArticles });
+    if (selectedArticle?.id === articleId) {
+      setSelectedArticle((prev) => (prev ? { ...prev, imageUrl: '' } : null));
+    }
+  };
+
   const activeCustomPage =
     activePageId !== 'home'
       ? siteData.customPages.find((p) => p.id === activePageId) || null
       : null;
+
+  const activeSelectedProject = selectedProject
+    ? siteData.projects.find((p) => p.id === selectedProject.id) || selectedProject
+    : null;
+
+  const activeSelectedArticle = selectedArticle
+    ? siteData.articles.find((a) => a.id === selectedArticle.id) || selectedArticle
+    : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -484,6 +537,10 @@ export default function App() {
                         persistData({ ...siteData, portraitDataUrl: null }),
                     });
                   }}
+                  onDeletePortrait={() => {
+                    if (!isOwner) return;
+                    persistData({ ...siteData, portraitDataUrl: null });
+                  }}
                   onConfigureSocials={() => openEditor('identity')}
                 />
 
@@ -495,7 +552,11 @@ export default function App() {
                   <PortfolioSection
                     projects={siteData.projects}
                     behanceUrl={siteData.socials.behance}
+                    isOwner={isOwner}
                     onSelectProject={(project) => setSelectedProject(project)}
+                    onEditProject={() => openEditor('projects')}
+                    onDeleteProjectImage={handleDeleteProjectImage}
+                    onDeleteProject={handleDeleteProject}
                   />
                 )}
 
@@ -522,6 +583,13 @@ export default function App() {
                     initiative={siteData.initiative}
                     isOwner={isOwner}
                     onConfigureInitiative={() => openEditor('identity')}
+                    onDeleteInitiativeImage={() => {
+                      if (!isOwner) return;
+                      persistData({
+                        ...siteData,
+                        initiative: { ...siteData.initiative, imageUrl: '' },
+                      });
+                    }}
                   />
                 )}
 
@@ -571,20 +639,20 @@ export default function App() {
         />
 
         <ProjectDetailModal
-          project={selectedProject}
+          project={activeSelectedProject}
           isOwner={isOwner}
           onClose={() => setSelectedProject(null)}
           onEditProject={() => {
             if (!isOwner) return;
-            if (!selectedProject) {
+            if (!activeSelectedProject) {
               openEditor('projects');
               return;
             }
-            const targetProject = selectedProject;
+            const targetProject = activeSelectedProject;
             setQuickImageEditor({
-              title: `Zoom & Crop: ${targetProject.title}`,
+              title: `Zoom & Crop Cover: ${targetProject.title}`,
               imageUrl: targetProject.imageUrl,
-              aspectRatio: 4 / 3,
+              aspectRatio: IMAGE_RATIO_VALUES[targetProject.thumbnailRatio || '4:3'],
               shape: 'rect',
               onSave: (croppedUrl) => {
                 persistData({
@@ -594,16 +662,22 @@ export default function App() {
                   ),
                 });
               },
+              onRemove: () =>
+                handleDeleteProjectImage(targetProject.id, targetProject.imageUrl),
             });
           }}
+          onManageProjectGallery={() => openEditor('projects')}
+          onDeleteProjectImage={handleDeleteProjectImage}
+          onDeleteProject={handleDeleteProject}
         />
 
         <ArticleDetailModal
-          article={selectedArticle}
+          article={activeSelectedArticle}
           authorName={siteData.name}
           isOwner={isOwner}
           onClose={() => setSelectedArticle(null)}
           onEditArticle={() => openEditor('articles')}
+          onDeleteArticleImage={handleDeleteArticleImage}
         />
 
         <LearningDetailModal

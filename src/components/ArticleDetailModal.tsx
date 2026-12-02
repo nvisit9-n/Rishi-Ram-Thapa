@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Pencil, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Pencil, Trash2, X } from 'lucide-react';
 import { ArticleItem } from '../data/siteData';
 import { ResilientImage } from './ResilientImage';
 
@@ -9,6 +9,7 @@ interface ArticleDetailModalProps {
   isOwner: boolean;
   onClose: () => void;
   onEditArticle: () => void;
+  onDeleteArticleImage?: (articleId: string) => void;
 }
 
 export function ArticleDetailModal({
@@ -17,8 +18,12 @@ export function ArticleDetailModal({
   isOwner,
   onClose,
   onEditArticle,
+  onDeleteArticleImage,
 }: ArticleDetailModalProps) {
+  const [confirmDeleteImg, setConfirmDeleteImg] = useState(false);
+
   useEffect(() => {
+    setConfirmDeleteImg(false);
     if (!article) return;
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -63,14 +68,16 @@ export function ArticleDetailModal({
         </div>
 
         <div className="max-h-[82vh] overflow-y-auto">
-          <div className="aspect-[16/9] w-full bg-[#F5F7FB] dark:bg-slate-900 border-b border-[#E8EDF4] dark:border-slate-800">
-            <ResilientImage
-              src={article.imageUrl}
-              alt={article.title}
-              title={article.title}
-              className="w-full h-full object-cover"
-            />
-          </div>
+          {article.imageUrl && (
+            <div className="aspect-[16/9] w-full bg-[#F5F7FB] dark:bg-slate-900 border-b border-[#E8EDF4] dark:border-slate-800">
+              <ResilientImage
+                src={article.imageUrl}
+                alt={article.title}
+                title={article.title}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
 
           <div className="p-6 sm:p-10 space-y-6">
             <div>
@@ -91,19 +98,52 @@ export function ArticleDetailModal({
               ))}
             </div>
 
-            <div className={`pt-4 border-t border-[#E8EDF4] dark:border-slate-800 flex items-center gap-4 ${isOwner ? 'justify-between' : 'justify-end'}`}>
+            <div className={`pt-4 border-t border-[#E8EDF4] dark:border-slate-800 flex flex-wrap items-center gap-4 ${isOwner ? 'justify-between' : 'justify-end'}`}>
               {isOwner && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onEditArticle();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[#1769E8] rounded-lg transition-colors"
-                >
-                  <Pencil className="w-3.5 h-3.5 text-[#1769E8]" aria-hidden="true" />
-                  <span>Edit Article</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onEditArticle();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[#1769E8] rounded-lg transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-[#1769E8]" aria-hidden="true" />
+                    <span>Edit Article</span>
+                  </button>
+                  {article.imageUrl && onDeleteArticleImage &&
+                    (confirmDeleteImg ? (
+                      <div className="inline-flex items-center gap-2 px-3 py-2 min-h-[40px] bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteImg(false);
+                            onDeleteArticleImage(article.id);
+                          }}
+                          className="font-bold text-rose-700 dark:text-rose-300 hover:underline"
+                        >
+                          Confirm Delete Image
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteImg(false)}
+                          className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteImg(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-rose-600 dark:text-rose-400 border border-[#E8EDF4] dark:border-slate-700 hover:border-rose-400 rounded-lg transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Delete Image</span>
+                      </button>
+                    ))}
+                </div>
               )}
 
               <button

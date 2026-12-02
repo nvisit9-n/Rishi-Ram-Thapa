@@ -53,7 +53,24 @@ export async function processUploadedImage(
 
       ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
       const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-      resolve(canvas.toDataURL(outputType, quality));
+      let result = canvas.toDataURL(outputType, quality);
+
+      if (result.length > 550000) {
+        const jpegCanvas = document.createElement('canvas');
+        jpegCanvas.width = targetWidth;
+        jpegCanvas.height = targetHeight;
+        const jCtx = jpegCanvas.getContext('2d');
+        if (jCtx) {
+          jCtx.fillStyle = '#FFFFFF';
+          jCtx.fillRect(0, 0, targetWidth, targetHeight);
+          jCtx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          result = jpegCanvas.toDataURL('image/jpeg', 0.82);
+          if (result.length > 550000) {
+            result = jpegCanvas.toDataURL('image/jpeg', 0.68);
+          }
+        }
+      }
+      resolve(result);
     };
     img.onerror = () => resolve(rawUrl);
     img.src = rawUrl;
