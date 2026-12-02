@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { User, onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -42,12 +42,54 @@ import { ProjectDetailModal } from './components/ProjectDetailModal';
 import { ArticleDetailModal } from './components/ArticleDetailModal';
 import { LearningDetailModal } from './components/LearningDetailModal';
 import { CvModal, InfoModal } from './components/UtilityModals';
-import { ContentStudioModal, EditorTab } from './components/ContentStudioModal';
-import { CropShape, ImageEditorModal } from './components/ImageEditorModal';
-import { OwnerAuthModal } from './components/OwnerAuthModal';
+import type { EditorTab } from './components/ContentStudioModal';
+import type { CropShape } from './components/ImageEditorModal';
+
+const ContentStudioModal = lazy(() =>
+  import('./components/ContentStudioModal').then((m) => ({ default: m.ContentStudioModal }))
+);
+const ImageEditorModal = lazy(() =>
+  import('./components/ImageEditorModal').then((m) => ({ default: m.ImageEditorModal }))
+);
+const OwnerAuthModal = lazy(() =>
+  import('./components/OwnerAuthModal').then((m) => ({ default: m.OwnerAuthModal }))
+);
 
 const LEGACY_STORAGE_KEY = 'rishi_ram_thapa_dynamic_v2';
+const PUBLIC_CACHE_KEY = 'rishi_ram_thapa_public_cache_v1';
 const THEME_STORAGE_KEY = 'rishi_ram_thapa_theme_v1';
+
+const OPTIONAL_GOOGLE_FONT_SPECS: Record<string, string> = {
+  Outfit: 'Outfit:wght@400;500;600;700;800',
+  'Bricolage Grotesque': 'Bricolage+Grotesque:wght@400;500;600;700;800',
+  Manrope: 'Manrope:wght@400;500;600;700;800',
+  'Playfair Display': 'Playfair+Display:wght@500;600;700;800',
+  Fraunces: 'Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700',
+  'Cormorant Garamond': 'Cormorant+Garamond:wght@500;600;700',
+  'Public Sans': 'Public+Sans:wght@400;500;600;700',
+  Lora: 'Lora:wght@400;500;600;700',
+  'Source Serif 4': 'Source+Serif+4:wght@400;500;600;700',
+};
+
+function loadInitialPublicCache(): PortfolioSiteData | null {
+  try {
+    const cached = localStorage.getItem(PUBLIC_CACHE_KEY);
+    if (cached) {
+      return normalizeSiteData(JSON.parse(cached));
+    }
+  } catch {
+    // Ignore cache read errors
+  }
+  return null;
+}
+
+function savePublicCache(data: PortfolioSiteData): void {
+  try {
+    localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota errors if media data exceeds browser localStorage limit
+  }
+}
 
 function loadLegacyLocalDraft(): PortfolioSiteData | null {
   try {
@@ -62,7 +104,9 @@ function loadLegacyLocalDraft(): PortfolioSiteData | null {
 }
 
 export default function App() {
-  const [siteData, setSiteData] = useState<PortfolioSiteData>(DEFAULT_SITE_DATA);
+  const [siteData, setSiteData] = useState<PortfolioSiteData>(
+    () => loadInitialPublicCache() ?? DEFAULT_SITE_DATA
+  );
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [ownerAuthOpen, setOwnerAuthOpen] = useState<boolean>(false);
@@ -121,9 +165,8 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Subscribe to public portfolio_site/main in Firestore once Auth initializes
+  // Subscribe immediately to public portfolio_site/main in parallel with Auth initialization
   useEffect(() => {
-    if (!authReady) return;
     const sitePath = `${PORTFOLIO_SITE_COLLECTION}/${PORTFOLIO_SITE_DOC_ID}`;
     const siteRef = doc(db, PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID);
 
@@ -136,6 +179,7 @@ export default function App() {
           void hydrateSiteDataMedia(normalized, mediaCacheRef.current)
             .then((hydrated) => {
               setSiteData(hydrated);
+              savePublicCache(hydrated);
             })
             .catch((err) => {
               console.error('Failed to resolve media references:', err);
@@ -151,7 +195,7 @@ export default function App() {
     );
 
     return () => unsubscribe();
-  }, [authReady]);
+  }, []);
 
   // If the owner logs in for the first time and has legacy localStorage customizations, migrate once to Firestore
   useEffect(() => {
@@ -207,6 +251,33 @@ export default function App() {
     root.style.setProperty('--body-font-size', `${theme.bodySizePx}px`);
     root.style.setProperty('--body-line-height', String(theme.lineHeight));
     root.style.setProperty('--radius-card', radiusValue);
+
+    const extraSpecs = Array.from(
+      new Set(
+        [
+          OPTIONAL_GOOGLE_FONT_SPECS[theme.displayFont],
+          OPTIONAL_GOOGLE_FONT_SPECS[theme.bodyFont],
+        ].filter((spec): spec is string => Boolean(spec))
+      )
+    );
+    const linkId = 'dynamic-theme-fonts';
+    const existingLink = document.getElementById(linkId) as HTMLLinkElement | null;
+    if (extraSpecs.length > 0) {
+      const href = `https://fonts.googleapis.com/css2?${extraSpecs
+        .map((spec) => `family=${spec}`)
+        .join('&')}&display=swap`;
+      if (existingLink) {
+        if (existingLink.href !== href) existingLink.href = href;
+      } else {
+        const link = document.createElement('link');
+        link.id = linkId;
+        link.rel = 'stylesheet';
+        link.href = href;
+        document.head.appendChild(link);
+      }
+    } else if (existingLink) {
+      existingLink.remove();
+    }
   }, [siteData.theme]);
 
   useEffect(() => {
@@ -217,6 +288,7 @@ export default function App() {
     if (!isOwner || !authUser) return;
     setSyncNotice(null);
     setSiteData(nextData);
+    savePublicCache(nextData);
     void saveSiteDataToFirestore(nextData, authUser.uid, mediaCacheRef.current).catch(
       (error) => {
         const msg = error instanceof Error ? error.message : 'Unable to save changes to cloud.';
@@ -294,7 +366,6 @@ export default function App() {
           hasCv={Boolean(siteData.cvDataUrl)}
           onDownloadCv={handleDownloadCvAction}
           onOpenCustomizer={() => openEditor('theme')}
-          onOpenOwnerAuth={() => setOwnerAuthOpen(true)}
           customPages={siteData.customPages}
           activePageId={activeCustomPage ? activeCustomPage.id : 'home'}
           onSelectPage={handleSelectPage}
@@ -517,13 +588,15 @@ export default function App() {
           onClose={() => setInfoModalMode(null)}
         />
 
-        <OwnerAuthModal
-          isOpen={ownerAuthOpen}
-          onClose={() => setOwnerAuthOpen(false)}
-        />
+        <Suspense fallback={null}>
+          {ownerAuthOpen && (
+            <OwnerAuthModal
+              isOpen={ownerAuthOpen}
+              onClose={() => setOwnerAuthOpen(false)}
+            />
+          )}
 
-        {isOwner && (
-          <>
+          {isOwner && studioState.open && (
             <ContentStudioModal
               isOpen={studioState.open}
               initialTab={studioState.tab}
@@ -533,19 +606,21 @@ export default function App() {
               onOpenCustomPage={(pageId) => handleSelectPage(pageId)}
               onClose={() => setStudioState((prev) => ({ ...prev, open: false }))}
             />
+          )}
 
+          {isOwner && quickImageEditor && (
             <ImageEditorModal
               isOpen={Boolean(quickImageEditor)}
-              initialImageUrl={quickImageEditor?.imageUrl || null}
-              title={quickImageEditor?.title}
-              aspectRatio={quickImageEditor?.aspectRatio}
-              shape={quickImageEditor?.shape}
+              initialImageUrl={quickImageEditor.imageUrl}
+              title={quickImageEditor.title}
+              aspectRatio={quickImageEditor.aspectRatio}
+              shape={quickImageEditor.shape}
               onSave={(croppedUrl) => {
-                quickImageEditor?.onSave(croppedUrl);
+                quickImageEditor.onSave(croppedUrl);
                 setQuickImageEditor(null);
               }}
               onRemove={
-                quickImageEditor?.onRemove
+                quickImageEditor.onRemove
                   ? () => {
                       quickImageEditor.onRemove?.();
                       setQuickImageEditor(null);
@@ -554,8 +629,8 @@ export default function App() {
               }
               onClose={() => setQuickImageEditor(null)}
             />
-          </>
-        )}
+          )}
+        </Suspense>
       </div>
     </MotionConfig>
   );

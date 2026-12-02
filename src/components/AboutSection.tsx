@@ -1,6 +1,6 @@
 import { GraduationCap, Target } from 'lucide-react';
 import { AboutProfile } from '../data/siteData';
-import { SectionReveal } from './MotionPrimitives';
+import { SectionReveal, StaggerItem } from './MotionPrimitives';
 
 interface AboutSectionProps {
   about: AboutProfile;
@@ -29,31 +29,31 @@ export function AboutSection({ about }: AboutSectionProps) {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-6 border-t border-slate-200/90 dark:border-slate-800">
-              <div className="space-y-2">
+              <StaggerItem index={0} className="space-y-2">
                 <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
                   Design &amp; Technical Focus
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                   {about.skillsSummary}
                 </p>
-              </div>
+              </StaggerItem>
 
-              <div className="space-y-2">
+              <StaggerItem index={1} className="space-y-2">
                 <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
                   Research &amp; Domain Interests
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                   {about.interestsSummary}
                 </p>
-              </div>
+              </StaggerItem>
             </div>
           </SectionReveal>
 
           {/* Right: Clean Monograph Card */}
-          <SectionReveal delay={0.1} className="lg:col-span-5">
+          <SectionReveal delay={0.08} className="lg:col-span-5">
             <div
               style={{ borderRadius: 'var(--radius-card)' }}
-              className="p-7 sm:p-8 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-6"
+              className="p-7 sm:p-8 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-6 transition-shadow duration-300 hover:shadow-md"
             >
               <div className="pb-4 border-b border-slate-200/80 dark:border-slate-800">
                 <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
@@ -65,36 +65,40 @@ export function AboutSection({ about }: AboutSectionProps) {
               </div>
 
               <div className="space-y-5">
-                <div className="flex items-start gap-3.5">
-                  <div className="w-9 h-9 rounded-md bg-[var(--surface-soft)] dark:bg-[#060E1F] border border-slate-200/80 dark:border-slate-800 flex items-center justify-center shrink-0">
-                    <GraduationCap
-                      className="w-4 h-4 text-[var(--brand-accent)]"
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <div>
-                    <div className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
-                      Academic Education
+                <StaggerItem index={0}>
+                  <div className="group/item flex items-start gap-3.5">
+                    <div className="w-9 h-9 rounded-md bg-[var(--surface-soft)] dark:bg-[#060E1F] border border-slate-200/80 dark:border-slate-800 flex items-center justify-center shrink-0 transition-all duration-200 group-hover/item:scale-105 group-hover/item:border-[var(--brand-accent)]/40">
+                      <GraduationCap
+                        className="w-4 h-4 text-[var(--brand-accent)]"
+                        aria-hidden="true"
+                      />
                     </div>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {about.educationPlaceholder}
-                    </p>
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
+                        Academic Education
+                      </div>
+                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {about.educationPlaceholder}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                </StaggerItem>
 
-                <div className="flex items-start gap-3.5 pt-5 border-t border-slate-200/80 dark:border-slate-800">
-                  <div className="w-9 h-9 rounded-md bg-[var(--surface-soft)] dark:bg-[#060E1F] border border-slate-200/80 dark:border-slate-800 flex items-center justify-center shrink-0">
-                    <Target className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
-                      Career &amp; Learning Direction
+                <StaggerItem index={1}>
+                  <div className="group/item flex items-start gap-3.5 pt-5 border-t border-slate-200/80 dark:border-slate-800">
+                    <div className="w-9 h-9 rounded-md bg-[var(--surface-soft)] dark:bg-[#060E1F] border border-slate-200/80 dark:border-slate-800 flex items-center justify-center shrink-0 transition-all duration-200 group-hover/item:scale-105 group-hover/item:border-[var(--brand-accent)]/40">
+                      <Target className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
                     </div>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {about.careerGoalsPlaceholder}
-                    </p>
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
+                        Career &amp; Learning Direction
+                      </div>
+                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {about.careerGoalsPlaceholder}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                </StaggerItem>
               </div>
             </div>
           </SectionReveal>

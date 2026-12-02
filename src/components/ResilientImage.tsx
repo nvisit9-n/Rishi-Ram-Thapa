@@ -57,10 +57,10 @@ export function ResilientImage({
       decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
-      initial={{ opacity: 0, clipPath: 'inset(4% 0% 0% 0%)' }}
-      whileInView={{ opacity: 1, clipPath: 'inset(0% 0% 0% 0%)' }}
-      viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: 0.6, ease: CORPORATE_EASE }}
+      initial={{ opacity: 0, scale: 0.985 }}
+      whileInView={{ opacity: 1, scale: 1 }}
+      viewport={{ once: true, amount: 0.02 }}
+      transition={{ duration: 0.36, ease: CORPORATE_EASE }}
       className={className}
     />
   );

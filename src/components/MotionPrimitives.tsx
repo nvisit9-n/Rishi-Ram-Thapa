@@ -16,10 +16,10 @@ export function SectionReveal({
 }: SectionRevealProps) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 18 }}
+      initial={{ opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{ duration: 0.55, delay, ease: CORPORATE_EASE }}
+      viewport={{ once: true, amount: 0.03 }}
+      transition={{ duration: 0.38, delay: Math.min(delay, 0.15), ease: CORPORATE_EASE }}
       className={className}
     >
       {children}
@@ -40,12 +40,12 @@ export function StaggerItem({
 }: StaggerItemProps) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.1 }}
+      viewport={{ once: true, amount: 0.03 }}
       transition={{
-        duration: 0.45,
-        delay: Math.min(index * 0.07, 0.35),
+        duration: 0.34,
+        delay: Math.min(index * 0.04, 0.16),
         ease: CORPORATE_EASE,
       }}
       className={className}
