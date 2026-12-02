@@ -1,7 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
-import { motion } from 'motion/react';
-import { CORPORATE_EASE } from './MotionPrimitives';
 
 interface ResilientImageProps {
   src: string;
@@ -20,7 +18,19 @@ export function ResilientImage({
   priority = false,
   revealOnView = true,
 }: ResilientImageProps) {
-  const [hasError, setHasError] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [errorSrc, setErrorSrc] = useState<string | null>(null);
+
+  const isLoaded = loadedSrc === src;
+  const hasError = errorSrc === src;
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setLoadedSrc(src);
+    }
+  }, [src]);
 
   if (hasError || !src) {
     return (
@@ -35,33 +45,28 @@ export function ResilientImage({
     );
   }
 
-  if (!revealOnView) {
-    return (
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-slate-100 dark:bg-slate-900">
+      {!isLoaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
+        />
+      )}
       <img
+        ref={imgRef}
         src={src}
         alt={alt}
         loading={priority ? 'eager' : 'lazy'}
         decoding="async"
+        fetchPriority={priority ? 'high' : 'auto'}
         referrerPolicy="no-referrer"
-        onError={() => setHasError(true)}
-        className={className}
+        onLoad={() => setLoadedSrc(src)}
+        onError={() => setErrorSrc(src)}
+        className={`${className} ${
+          revealOnView ? 'transition-[opacity,transform] duration-300 ease-out' : ''
+        } ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
       />
-    );
-  }
-
-  return (
-    <motion.img
-      src={src}
-      alt={alt}
-      loading={priority ? 'eager' : 'lazy'}
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => setHasError(true)}
-      initial={{ opacity: 0, scale: 0.985 }}
-      whileInView={{ opacity: 1, scale: 1 }}
-      viewport={{ once: true, amount: 0.02 }}
-      transition={{ duration: 0.36, ease: CORPORATE_EASE }}
-      className={className}
-    />
+    </div>
   );
 }

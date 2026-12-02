@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, User } from 'lucide-react';
 import { motion } from 'motion/react';
 import { HeadingScaleOption, SocialLinks } from '../data/siteData';
@@ -27,6 +28,17 @@ export function HeroSection({
   onOpenPortraitEditor,
   onConfigureSocials,
 }: HeroSectionProps) {
+  const portraitImgRef = useRef<HTMLImageElement | null>(null);
+  const [loadedPortraitSrc, setLoadedPortraitSrc] = useState<string | null>(null);
+  const isPortraitLoaded = Boolean(portraitDataUrl && loadedPortraitSrc === portraitDataUrl);
+
+  useEffect(() => {
+    const el = portraitImgRef.current;
+    if (portraitDataUrl && el && el.complete && el.naturalWidth > 0) {
+      setLoadedPortraitSrc(portraitDataUrl);
+    }
+  }, [portraitDataUrl]);
+
   const headlineClass =
     headingScale === 'compact'
       ? 'text-[clamp(2.1rem,3.6vw,3.15rem)]'
@@ -273,10 +285,16 @@ export function HeroSection({
                       className="w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-[5px] border-white dark:border-[#060E1F] shadow-md bg-white cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
                     >
                       <img
+                        ref={portraitImgRef}
                         src={portraitDataUrl}
                         alt={`${name} portrait`}
                         loading="eager"
-                        className="w-full h-full object-cover"
+                        decoding="async"
+                        fetchPriority="high"
+                        onLoad={() => setLoadedPortraitSrc(portraitDataUrl)}
+                        className={`w-full h-full object-cover transition-opacity duration-300 ease-out ${
+                          isPortraitLoaded ? 'opacity-100' : 'opacity-0'
+                        }`}
                       />
                     </motion.button>
                   ) : (
@@ -288,10 +306,16 @@ export function HeroSection({
                       className="w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-[5px] border-white dark:border-[#060E1F] shadow-md bg-white"
                     >
                       <img
+                        ref={portraitImgRef}
                         src={portraitDataUrl}
                         alt={`${name} portrait`}
                         loading="eager"
-                        className="w-full h-full object-cover"
+                        decoding="async"
+                        fetchPriority="high"
+                        onLoad={() => setLoadedPortraitSrc(portraitDataUrl)}
+                        className={`w-full h-full object-cover transition-opacity duration-300 ease-out ${
+                          isPortraitLoaded ? 'opacity-100' : 'opacity-0'
+                        }`}
                       />
                     </motion.div>
                   )
