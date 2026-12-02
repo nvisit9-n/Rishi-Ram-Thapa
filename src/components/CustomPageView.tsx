@@ -4,6 +4,7 @@ import { ResilientImage } from './ResilientImage';
 
 interface CustomPageViewProps {
   page: CustomPage;
+  isOwner: boolean;
   onBackHome: () => void;
   onEditPage: () => void;
   onDeletePage: (pageId: string) => void;
@@ -11,6 +12,7 @@ interface CustomPageViewProps {
 
 export function CustomPageView({
   page,
+  isOwner,
   onBackHome,
   onEditPage,
   onDeletePage,
@@ -27,24 +29,26 @@ export function CustomPageView({
           <span>Back to Main Portfolio</span>
         </button>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onEditPage}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-medium bg-[var(--surface-soft)] dark:bg-[#0B1933] text-[var(--brand-primary)] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-800 hover:border-[var(--brand-accent)] rounded-lg"
-          >
-            <Pencil className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
-            <span>Edit This Page</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onDeletePage(page.id)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-medium text-rose-700 dark:text-rose-400 border border-[#E8EDF4] dark:border-slate-800 hover:border-rose-400 rounded-lg"
-          >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Delete Page</span>
-          </button>
-        </div>
+        {isOwner && (
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onEditPage}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-medium bg-[var(--surface-soft)] dark:bg-[#0B1933] text-[var(--brand-primary)] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-800 hover:border-[var(--brand-accent)] rounded-lg"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
+              <span>Edit This Page</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeletePage(page.id)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-medium text-rose-700 dark:text-rose-400 border border-[#E8EDF4] dark:border-slate-800 hover:border-rose-400 rounded-lg"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Delete Page</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <header className="space-y-4">
@@ -82,15 +86,19 @@ export function CustomPageView({
             className="p-8 bg-[var(--surface-soft)] dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 text-center space-y-3"
           >
             <p className="text-sm text-[#64748B] dark:text-slate-300">
-              This page has no content blocks yet.
+              {isOwner
+                ? 'This page has no content blocks yet.'
+                : 'Content for this section will be published soon.'}
             </p>
-            <button
-              type="button"
-              onClick={onEditPage}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-lg"
-            >
-              Add Content Blocks
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={onEditPage}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-lg"
+              >
+                Add Content Blocks
+              </button>
+            )}
           </div>
         ) : (
           page.blocks.map((block) => (

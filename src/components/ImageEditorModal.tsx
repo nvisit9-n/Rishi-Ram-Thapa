@@ -213,7 +213,10 @@ export function ImageEditorModal({
       ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
 
-      const resultDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      let resultDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      if (resultDataUrl.length > 820000) {
+        resultDataUrl = canvas.toDataURL('image/jpeg', 0.68);
+      }
       onSave(resultDataUrl);
       onClose();
     };

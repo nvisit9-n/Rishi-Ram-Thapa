@@ -5,12 +5,14 @@ import { ResilientImage } from './ResilientImage';
 
 interface ProjectDetailModalProps {
   project: PortfolioProject | null;
+  isOwner: boolean;
   onClose: () => void;
   onEditProject: () => void;
 }
 
 export function ProjectDetailModal({
   project,
+  isOwner,
   onClose,
   onEditProject,
 }: ProjectDetailModalProps) {
@@ -144,18 +146,20 @@ export function ProjectDetailModal({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onEditProject();
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] rounded-lg transition-colors"
-              >
-                <Pencil className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
-                <span>Edit &amp; Zoom Image</span>
-              </button>
+            <div className={`flex flex-wrap items-center gap-3 pt-1 ${isOwner ? 'justify-between' : 'justify-end'}`}>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEditProject();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] rounded-lg transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
+                  <span>Edit &amp; Zoom Image</span>
+                </button>
+              )}
 
               <a
                 href="#contact"

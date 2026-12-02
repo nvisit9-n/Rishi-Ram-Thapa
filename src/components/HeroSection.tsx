@@ -11,6 +11,7 @@ interface HeroSectionProps {
   portraitDataUrl: string | null;
   socials: SocialLinks;
   headingScale: HeadingScaleOption;
+  isOwner: boolean;
   onOpenPortraitEditor: () => void;
   onConfigureSocials: () => void;
 }
@@ -22,6 +23,7 @@ export function HeroSection({
   portraitDataUrl,
   socials,
   headingScale,
+  isOwner,
   onOpenPortraitEditor,
   onConfigureSocials,
 }: HeroSectionProps) {
@@ -123,6 +125,7 @@ export function HeroSection({
           >
             <SocialIcons
               socials={socials}
+              isOwner={isOwner}
               onConfigureSocials={onConfigureSocials}
             />
             <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
@@ -210,35 +213,53 @@ export function HeroSection({
             {/* Subtle Top Index */}
             <div className="relative z-10 flex items-center justify-between text-[11px] font-mono text-slate-400 dark:text-slate-500">
               <span>PORTRAIT // 01</span>
-              <button
-                type="button"
-                onClick={onOpenPortraitEditor}
-                className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200 text-[11px] font-sans font-medium text-[var(--brand-accent)] hover:underline"
-              >
-                {portraitDataUrl ? 'Zoom / Edit Photo' : 'Upload & Zoom Photo'}
-              </button>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={onOpenPortraitEditor}
+                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-200 text-[11px] font-sans font-medium text-[var(--brand-accent)] hover:underline"
+                >
+                  {portraitDataUrl ? 'Zoom / Edit Photo' : 'Upload & Zoom Photo'}
+                </button>
+              )}
             </div>
 
             {/* Central Portrait Mat */}
             <div className="relative z-10 my-auto flex items-center justify-center py-4">
               {portraitDataUrl ? (
-                <motion.button
-                  type="button"
-                  onClick={onOpenPortraitEditor}
-                  title="Click to zoom, crop, or change photo"
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.75, delay: 0.55, ease: CORPORATE_EASE }}
-                  className="w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-[5px] border-white dark:border-[#060E1F] shadow-sm bg-white cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
-                >
-                  <img
-                    src={portraitDataUrl}
-                    alt={`${name} portrait`}
-                    loading="eager"
-                    className="w-full h-full object-cover"
-                  />
-                </motion.button>
-              ) : (
+                isOwner ? (
+                  <motion.button
+                    type="button"
+                    onClick={onOpenPortraitEditor}
+                    title="Click to zoom, crop, or change photo"
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.75, delay: 0.55, ease: CORPORATE_EASE }}
+                    className="w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-[5px] border-white dark:border-[#060E1F] shadow-sm bg-white cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
+                  >
+                    <img
+                      src={portraitDataUrl}
+                      alt={`${name} portrait`}
+                      loading="eager"
+                      className="w-full h-full object-cover"
+                    />
+                  </motion.button>
+                ) : (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.75, delay: 0.55, ease: CORPORATE_EASE }}
+                    className="w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-[5px] border-white dark:border-[#060E1F] shadow-sm bg-white"
+                  >
+                    <img
+                      src={portraitDataUrl}
+                      alt={`${name} portrait`}
+                      loading="eager"
+                      className="w-full h-full object-cover"
+                    />
+                  </motion.div>
+                )
+              ) : isOwner ? (
                 <motion.button
                   type="button"
                   onClick={onOpenPortraitEditor}
@@ -257,6 +278,23 @@ export function HeroSection({
                     Portrait Placeholder · Click to upload
                   </span>
                 </motion.button>
+              ) : (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.75, delay: 0.55, ease: CORPORATE_EASE }}
+                  className="w-52 h-52 sm:w-60 sm:h-60 rounded-full border border-slate-300/80 dark:border-slate-700 bg-white/90 dark:bg-[#060E1F]/90 flex flex-col items-center justify-center text-center p-6"
+                >
+                  <div className="w-12 h-12 rounded-full bg-[var(--brand-accent)]/10 text-[var(--brand-accent)] flex items-center justify-center mb-3">
+                    <User className="w-6 h-6" aria-hidden="true" />
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
+                    {name}
+                  </span>
+                  <span className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Graphic Designer &amp; Researcher
+                  </span>
+                </motion.div>
               )}
             </div>
 

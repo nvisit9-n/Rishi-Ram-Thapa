@@ -4,6 +4,7 @@ import { Download, FileText, Trash2, Upload, X } from 'lucide-react';
 interface CvModalProps {
   isOpen: boolean;
   name: string;
+  isOwner: boolean;
   cvFileName: string | null;
   cvDataUrl: string | null;
   onUploadCv: (fileName: string, dataUrl: string) => void;
@@ -14,6 +15,7 @@ interface CvModalProps {
 export function CvModal({
   isOpen,
   name,
+  isOwner,
   cvFileName,
   cvDataUrl,
   onUploadCv,
@@ -86,45 +88,52 @@ export function CvModal({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onRemoveCv}
-                aria-label="Remove uploaded CV"
-                className="p-2 text-[#64748B] hover:text-rose-600 transition-colors"
-              >
-                <Trash2 className="w-4 h-4" aria-hidden="true" />
-              </button>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={onRemoveCv}
+                  aria-label="Remove uploaded CV"
+                  className="p-2 text-[#64748B] hover:text-rose-600 transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
           ) : (
             <div className="p-5 bg-[#F5F7FB] dark:bg-[#060E1F] border border-dashed border-[#E8EDF4] dark:border-slate-700 rounded-xl text-center space-y-2">
               <FileText className="w-6 h-6 text-[#1769E8] mx-auto" aria-hidden="true" />
               <div className="text-sm font-semibold text-[#0B1933] dark:text-white">
-                No CV File Attached Yet
+                {isOwner ? 'No CV File Attached Yet' : 'CV Will Be Available Soon'}
               </div>
               <p className="text-xs text-[#64748B] dark:text-slate-400 leading-relaxed">
-                Upload your official PDF resume here so visitors can download your verified CV
-                directly from the navigation bar.
+                {isOwner
+                  ? 'Upload your official PDF resume here so visitors can download your verified CV directly from the navigation bar.'
+                  : `The latest verified Curriculum Vitae for ${name} has not been published yet. Please check back later or reach out via the contact form.`}
               </p>
             </div>
           )}
 
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".pdf,.doc,.docx"
-            onChange={handleFileChange}
-            className="hidden"
-          />
+          {isOwner && (
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".pdf,.doc,.docx"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[#1769E8] rounded-lg transition-colors"
-            >
-              <Upload className="w-3.5 h-3.5 text-[#1769E8]" aria-hidden="true" />
-              <span>{cvDataUrl ? 'Replace CV File' : 'Upload CV PDF'}</span>
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[#1769E8] rounded-lg transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5 text-[#1769E8]" aria-hidden="true" />
+                <span>{cvDataUrl ? 'Replace CV File' : 'Upload CV PDF'}</span>
+              </button>
+            )}
 
             {cvDataUrl && cvFileName && (
               <a
@@ -195,8 +204,9 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
                 not run third-party advertising trackers or sell visitor data.
               </p>
               <p>
-                Any custom portfolio edits, uploaded portrait images, or CV files made in the
-                browser are saved locally in your browser storage (<code className="font-mono text-xs">localStorage</code>).
+                Public visitors browse this site in read-only mode. Content updates, theme
+                changes, and media uploads are restricted strictly to the verified site owner via
+                Google authentication and Firebase security rules.
               </p>
               <p>
                 Messages entered into the contact form are validated client-side for direct

@@ -4,18 +4,25 @@ import { SocialLinks } from '../data/siteData';
 interface SocialIconsProps {
   socials: SocialLinks;
   variant?: 'light' | 'dark';
+  isOwner?: boolean;
   onConfigureSocials: () => void;
 }
 
 export function SocialIcons({
   socials,
   variant = 'light',
+  isOwner = false,
   onConfigureSocials,
 }: SocialIconsProps) {
   const baseBtnClass =
     variant === 'dark'
       ? 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-white/15 text-slate-200 hover:text-white hover:border-white/40 hover:bg-white/10 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-white'
       : 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#E8EDF4] dark:border-slate-800 bg-white dark:bg-[#0B1933] text-[var(--brand-primary)] dark:text-slate-200 hover:text-[var(--brand-accent)] dark:hover:text-blue-400 hover:border-[var(--brand-accent)]/50 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-[var(--brand-accent)]';
+
+  const inertIconClass =
+    variant === 'dark'
+      ? 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-white/10 text-slate-400/50 cursor-default'
+      : 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#E8EDF4]/70 dark:border-slate-800/70 bg-white/60 dark:bg-[#0B1933]/60 text-slate-400/70 dark:text-slate-500/60 cursor-default';
 
   const items = [
     {
@@ -69,7 +76,7 @@ export function SocialIcons({
           >
             {item.icon}
           </a>
-        ) : (
+        ) : isOwner ? (
           <button
             key={item.key}
             type="button"
@@ -80,6 +87,15 @@ export function SocialIcons({
           >
             {item.icon}
           </button>
+        ) : (
+          <span
+            key={item.key}
+            aria-label={`${item.label} not linked yet`}
+            title={`${item.label} link not published yet`}
+            className={inertIconClass}
+          >
+            {item.icon}
+          </span>
         )
       )}
     </div>

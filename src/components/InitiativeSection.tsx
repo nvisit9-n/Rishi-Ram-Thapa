@@ -5,11 +5,13 @@ import { ResilientImage } from './ResilientImage';
 
 interface InitiativeSectionProps {
   initiative: InitiativeConfig;
+  isOwner: boolean;
   onConfigureInitiative: () => void;
 }
 
 export function InitiativeSection({
   initiative,
+  isOwner,
   onConfigureInitiative,
 }: InitiativeSectionProps) {
   return (
@@ -69,16 +71,16 @@ export function InitiativeSection({
                       <span>Visit Platform</span>
                       <ExternalLink className="w-4 h-4" aria-hidden="true" />
                     </a>
-                  ) : (
+                  ) : isOwner ? (
                     <button
                       type="button"
                       onClick={onConfigureInitiative}
                       className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 hover:-translate-y-0.5 active:translate-y-0 rounded-md transition-all duration-200 whitespace-nowrap"
                     >
-                      <span>Visit Platform</span>
+                      <span>Add Platform URL</span>
                       <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
                     </button>
-                  )}
+                  ) : null}
                 </div>
               </div>
 

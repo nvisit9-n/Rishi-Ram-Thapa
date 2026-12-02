@@ -7,12 +7,14 @@ import { SocialIcons } from './SocialIcons';
 interface ContactSectionProps {
   socials: SocialLinks;
   prefilledSubject?: string;
+  isOwner: boolean;
   onConfigureContact: () => void;
 }
 
 export function ContactSection({
   socials,
   prefilledSubject = '',
+  isOwner,
   onConfigureContact,
 }: ContactSectionProps) {
   const [name, setName] = useState('');
@@ -90,27 +92,30 @@ export function ContactSection({
                     <Mail className="w-4 h-4" aria-hidden="true" />
                     <span>Send an Email</span>
                   </a>
-                ) : (
+                ) : isOwner ? (
                   <button
                     type="button"
                     onClick={onConfigureContact}
                     className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white border border-white/20 hover:bg-white/10 hover:-translate-y-0.5 active:translate-y-0 rounded-md transition-all duration-200 whitespace-nowrap"
                   >
                     <Mail className="w-4 h-4" aria-hidden="true" />
-                    <span>Send an Email</span>
+                    <span>Configure Email</span>
                   </button>
-                )}
+                ) : null}
               </div>
 
               <div className="pt-4 border-t border-white/10 space-y-3">
-                <div className="text-xs text-slate-400">
-                  {socials.email
-                    ? `Email: ${socials.email}`
-                    : 'Email address not yet added — click "Send an Email" or Customize anytime.'}
-                </div>
+                {(socials.email || isOwner) && (
+                  <div className="text-xs text-slate-400">
+                    {socials.email
+                      ? `Email: ${socials.email}`
+                      : 'Email address not yet added — click "Configure Email" anytime.'}
+                  </div>
+                )}
                 <SocialIcons
                   socials={socials}
                   variant="dark"
+                  isOwner={isOwner}
                   onConfigureSocials={onConfigureContact}
                 />
               </div>
@@ -136,7 +141,7 @@ export function ContactSection({
                       been validated.{' '}
                       {socials.email
                         ? `You can also reach directly at ${socials.email}.`
-                        : 'Configure your email address inside Customize → Identity & Socials anytime.'}
+                        : 'Thank you for reaching out.'}
                     </p>
                     <button
                       type="button"

@@ -1,4 +1,4 @@
-import { SlidersHorizontal } from 'lucide-react';
+import { Lock, LogOut, SlidersHorizontal } from 'lucide-react';
 import { CustomPage, SocialLinks } from '../data/siteData';
 import { SocialIcons } from './SocialIcons';
 
@@ -8,9 +8,13 @@ interface FooterProps {
   footerTagline: string;
   socials: SocialLinks;
   customPages: CustomPage[];
+  isOwner: boolean;
+  ownerEmail: string | null;
   onSelectPage: (pageId: string, anchor?: string) => void;
   onConfigureSocials: () => void;
   onOpenContentStudio: () => void;
+  onOpenOwnerAuth: () => void;
+  onSignOutOwner: () => void;
   onOpenPrivacy: () => void;
   onOpenSitemap: () => void;
 }
@@ -21,9 +25,13 @@ export function Footer({
   footerTagline,
   socials,
   customPages,
+  isOwner,
+  ownerEmail,
   onSelectPage,
   onConfigureSocials,
   onOpenContentStudio,
+  onOpenOwnerAuth,
+  onSignOutOwner,
   onOpenPrivacy,
   onOpenSitemap,
 }: FooterProps) {
@@ -103,20 +111,26 @@ export function Footer({
             </div>
           </div>
 
-          {/* Right: Socials & Site Customizer */}
+          {/* Right: Socials & Owner Controls */}
           <div className="md:col-span-3 space-y-4">
             <div className="text-xs font-semibold text-[var(--brand-primary)] dark:text-white">
               Connect
             </div>
-            <SocialIcons socials={socials} onConfigureSocials={onConfigureSocials} />
-            <button
-              type="button"
-              onClick={onOpenContentStudio}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] dark:text-slate-300 hover:text-[var(--brand-accent)] dark:hover:text-blue-400 transition-colors pt-1"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Customize Theme, Pages &amp; Content</span>
-            </button>
+            <SocialIcons
+              socials={socials}
+              isOwner={isOwner}
+              onConfigureSocials={onConfigureSocials}
+            />
+            {isOwner && (
+              <button
+                type="button"
+                onClick={onOpenContentStudio}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] dark:text-slate-300 hover:text-[var(--brand-accent)] dark:hover:text-blue-400 transition-colors pt-1"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Customize Theme, Pages &amp; Content</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -125,7 +139,7 @@ export function Footer({
             © {new Date().getFullYear()} {name}. All rights reserved.
           </div>
 
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             <button
               type="button"
               onClick={onOpenPrivacy}
@@ -140,6 +154,26 @@ export function Footer({
             >
               Sitemap
             </button>
+            {isOwner ? (
+              <button
+                type="button"
+                onClick={onSignOutOwner}
+                title={`Signed in as ${ownerEmail}`}
+                className="inline-flex items-center gap-1.5 text-[var(--brand-accent)] dark:text-blue-400 hover:underline transition-colors"
+              >
+                <LogOut className="w-3 h-3" aria-hidden="true" />
+                <span>Sign Out ({ownerEmail})</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenOwnerAuth}
+                className="inline-flex items-center gap-1 text-[#64748B]/80 hover:text-[var(--brand-primary)] dark:text-slate-500 dark:hover:text-white transition-colors"
+              >
+                <Lock className="w-3 h-3" aria-hidden="true" />
+                <span>Owner Login</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

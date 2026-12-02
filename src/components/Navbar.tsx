@@ -7,6 +7,7 @@ import { CORPORATE_EASE } from './MotionPrimitives';
 interface NavbarProps {
   name: string;
   isDark: boolean;
+  isOwner: boolean;
   onToggleTheme: () => void;
   hasCv: boolean;
   onDownloadCv: () => void;
@@ -28,6 +29,7 @@ const BASE_NAV_ITEMS = [
 export function Navbar({
   name,
   isDark,
+  isOwner,
   onToggleTheme,
   hasCv,
   onDownloadCv,
@@ -118,15 +120,17 @@ export function Navbar({
 
         {/* Zone 3: Restrained Action Group */}
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenCustomizer}
-            title="Site Studio — Customize Colors, Fonts, Pages & Content"
-            aria-label="Open Site Customizer"
-            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-md border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-[var(--brand-accent)] hover:border-slate-300 dark:hover:border-slate-700 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 shrink-0"
-          >
-            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
-          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={onOpenCustomizer}
+              title="Site Studio — Customize Colors, Fonts, Pages & Content"
+              aria-label="Open Site Customizer"
+              className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-md border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-[var(--brand-accent)] hover:border-slate-300 dark:hover:border-slate-700 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 shrink-0"
+            >
+              <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -200,18 +204,20 @@ export function Navbar({
             </button>
           ))}
 
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenCustomizer();
-              }}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold text-[var(--brand-primary)] dark:text-white border border-slate-200 dark:border-slate-700 rounded-md"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
-              <span>Customize</span>
-            </button>
+          <div className={`pt-3 border-t border-slate-200 dark:border-slate-800 grid gap-2.5 ${isOwner ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenCustomizer();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold text-[var(--brand-primary)] dark:text-white border border-slate-200 dark:border-slate-700 rounded-md"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
+                <span>Customize</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -221,7 +227,7 @@ export function Navbar({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)] rounded-md"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Download CV</span>
+              <span>{hasCv ? 'Download CV' : 'Download CV'}</span>
             </button>
           </div>
         </motion.div>

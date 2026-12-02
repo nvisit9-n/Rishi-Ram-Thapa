@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "PortfolioSiteConfig": {
+      "title": "PortfolioSiteConfig",
+      "description": "Public portfolio configuration, theme typography/palette, services, projects, articles, pages, and metadata managed exclusively by the verified owner (nvisit9@gmail.com).",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "description": "Schema version identifier for forward compatibility."
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the verified site owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Portfolio owner display name."
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Primary portfolio tagline."
+        },
+        "heroBadge": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Hero eyebrow label."
+        },
+        "heroIntro": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Hero introductory statement."
+        },
+        "brandStatement": {
+          "type": "string",
+          "maxLength": 800,
+          "description": "Brand positioning statement."
+        },
+        "footerTagline": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Footer closing tagline."
+        },
+        "portraitDataUrl": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Nullable media:// reference or static asset path for hero portrait."
+        },
+        "cvFileName": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Nullable filename for uploaded CV."
+        },
+        "cvDataUrl": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Nullable media:// reference for uploaded CV."
+        },
+        "theme": {
+          "type": "object",
+          "description": "Live color, font family, typography scale, and card radius settings."
+        },
+        "sectionVisibility": {
+          "type": "object",
+          "description": "Boolean visibility flags for homepage sections."
+        },
+        "highlights": {
+          "type": "array",
+          "description": "Up to 10 highlight ledger items."
+        },
+        "projects": {
+          "type": "array",
+          "description": "Up to 40 portfolio projects referencing static paths or media:// IDs."
+        },
+        "services": {
+          "type": "array",
+          "description": "Up to 25 consulting/design services."
+        },
+        "about": {
+          "type": "object",
+          "description": "About section profile fields."
+        },
+        "learningTracks": {
+          "type": "array",
+          "description": "Up to 15 structured learning tracks."
+        },
+        "initiative": {
+          "type": "object",
+          "description": "Banking Tayari Nepal initiative configuration."
+        },
+        "articles": {
+          "type": "array",
+          "description": "Up to 50 insights & research articles."
+        },
+        "skills": {
+          "type": "array",
+          "description": "Up to 30 skills & software tools."
+        },
+        "customPages": {
+          "type": "array",
+          "description": "Up to 20 dynamic custom pages."
+        },
+        "uploadedFiles": {
+          "type": "array",
+          "description": "Up to 40 public resource file metadata entries referencing media:// IDs."
+        },
+        "socials": {
+          "type": "object",
+          "description": "Public social and contact URLs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial document creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "ownerUid",
+        "name",
+        "tagline",
+        "heroBadge",
+        "heroIntro",
+        "brandStatement",
+        "footerTagline",
+        "theme",
+        "sectionVisibility",
+        "highlights",
+        "projects",
+        "services",
+        "about",
+        "learningTracks",
+        "initiative",
+        "articles",
+        "skills",
+        "customPages",
+        "uploadedFiles",
+        "socials",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortfolioMedia": {
+      "title": "PortfolioMedia",
+      "description": "Individual cropped image, CV PDF, or downloadable resource blob stored separately to stay safely within Firestore's 1MB document ceiling.",
+      "type": "object",
+      "properties": {
+        "mediaId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique media identifier matching the document ID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the verified site owner."
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "description": "MIME type of the uploaded file or image."
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 900000,
+          "description": "Data URL payload capped below 900KB."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of media upload."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of media update."
+        }
+      },
+      "required": [
+        "mediaId",
+        "ownerUid",
+        "mimeType",
+        "dataUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/portfolio_site/{siteId}": {
+      "schema": {
+        "$ref": "#/entities/PortfolioSiteConfig"
+      },
+      "description": "Publicly readable portfolio configuration document ('main'), writable only by verified owner nvisit9@gmail.com."
+    },
+    "/portfolio_media/{mediaId}": {
+      "schema": {
+        "$ref": "#/entities/PortfolioMedia"
+      },
+      "description": "Publicly readable individual media document referenced by portfolio_site/main, writable only by verified owner nvisit9@gmail.com."
+    }
+  }
+}

@@ -6,6 +6,7 @@ import { ResilientImage } from './ResilientImage';
 interface ArticleDetailModalProps {
   article: ArticleItem | null;
   authorName: string;
+  isOwner: boolean;
   onClose: () => void;
   onEditArticle: () => void;
 }
@@ -13,6 +14,7 @@ interface ArticleDetailModalProps {
 export function ArticleDetailModal({
   article,
   authorName,
+  isOwner,
   onClose,
   onEditArticle,
 }: ArticleDetailModalProps) {
@@ -89,18 +91,20 @@ export function ArticleDetailModal({
               ))}
             </div>
 
-            <div className="pt-4 border-t border-[#E8EDF4] dark:border-slate-800 flex items-center justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onEditArticle();
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[#1769E8] rounded-lg transition-colors"
-              >
-                <Pencil className="w-3.5 h-3.5 text-[#1769E8]" aria-hidden="true" />
-                <span>Edit Article</span>
-              </button>
+            <div className={`pt-4 border-t border-[#E8EDF4] dark:border-slate-800 flex items-center gap-4 ${isOwner ? 'justify-between' : 'justify-end'}`}>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEditArticle();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-medium text-[#0B1933] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 hover:border-[#1769E8] rounded-lg transition-colors"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[#1769E8]" aria-hidden="true" />
+                  <span>Edit Article</span>
+                </button>
+              )}
 
               <button
                 type="button"

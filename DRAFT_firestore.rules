@@ -1,0 +1,160 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Reusable hardened primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner() {
+      return isSignedIn()
+        && request.auth.token.email == 'nvisit9@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidOptionalUrlRef(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidSiteStrings(data) {
+      return data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid.size() <= 128
+        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.tagline is string && data.tagline.size() <= 200
+        && data.heroBadge is string && data.heroBadge.size() <= 160
+        && data.heroIntro is string && data.heroIntro.size() <= 600
+        && data.brandStatement is string && data.brandStatement.size() <= 800
+        && data.footerTagline is string && data.footerTagline.size() <= 200
+        && isValidOptionalUrlRef(data.portraitDataUrl, 400)
+        && isValidOptionalUrlRef(data.cvFileName, 180)
+        && isValidOptionalUrlRef(data.cvDataUrl, 400);
+    }
+
+    function isValidSiteCollections(data) {
+      return data.theme is map
+        && data.sectionVisibility is map
+        && data.about is map
+        && data.initiative is map
+        && data.socials is map
+        && data.highlights is list && data.highlights.size() <= 10 && (data.highlights.size() == 0 || data.highlights[0] is map)
+        && data.projects is list && data.projects.size() <= 40 && (data.projects.size() == 0 || data.projects[0] is map)
+        && data.services is list && data.services.size() <= 25 && (data.services.size() == 0 || data.services[0] is map)
+        && data.learningTracks is list && data.learningTracks.size() <= 15 && (data.learningTracks.size() == 0 || data.learningTracks[0] is map)
+        && data.articles is list && data.articles.size() <= 50 && (data.articles.size() == 0 || data.articles[0] is map)
+        && data.skills is list && data.skills.size() <= 30 && (data.skills.size() == 0 || data.skills[0] is map)
+        && data.customPages is list && data.customPages.size() <= 20 && (data.customPages.size() == 0 || data.customPages[0] is map)
+        && data.uploadedFiles is list && data.uploadedFiles.size() <= 40 && (data.uploadedFiles.size() == 0 || data.uploadedFiles[0] is map);
+    }
+
+    // Pillar 2: Validation Blueprint for PortfolioSiteConfig
+    function isValidPortfolioSite(data) {
+      return data.keys().hasAll([
+          'schemaVersion', 'ownerUid', 'name', 'tagline', 'heroBadge', 'heroIntro',
+          'brandStatement', 'footerTagline', 'portraitDataUrl', 'cvFileName', 'cvDataUrl',
+          'theme', 'sectionVisibility', 'highlights', 'projects', 'services', 'about',
+          'learningTracks', 'initiative', 'articles', 'skills', 'customPages',
+          'uploadedFiles', 'socials', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schemaVersion', 'ownerUid', 'name', 'tagline', 'heroBadge', 'heroIntro',
+          'brandStatement', 'footerTagline', 'portraitDataUrl', 'cvFileName', 'cvDataUrl',
+          'theme', 'sectionVisibility', 'highlights', 'projects', 'services', 'about',
+          'learningTracks', 'initiative', 'articles', 'skills', 'customPages',
+          'uploadedFiles', 'socials', 'createdAt', 'updatedAt'
+        ])
+        && data.schemaVersion is number && data.schemaVersion == 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidSiteStrings(data)
+        && isValidSiteCollections(data);
+    }
+
+    // Pillar 2: Validation Blueprint for PortfolioMedia
+    function isValidPortfolioMedia(data, docId) {
+      return data.keys().hasAll(['mediaId', 'ownerUid', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['mediaId', 'ownerUid', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'])
+        && data.mediaId is string && data.mediaId == docId && isValidId(data.mediaId)
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid.size() <= 128
+        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 100
+        && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 900000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Public portfolio configuration ('main' doc readable by all, writable ONLY by nvisit9@gmail.com)
+    match /portfolio_site/{siteId} {
+      allow get: if isValidId(siteId) && siteId == 'main';
+      allow list: if false;
+
+      allow create: if isOwner()
+        && isValidId(siteId)
+        && siteId == 'main'
+        && isValidPortfolioSite(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(siteId)
+        && siteId == 'main'
+        && isValidPortfolioSite(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion', 'name', 'tagline', 'heroBadge', 'heroIntro',
+          'brandStatement', 'footerTagline', 'portraitDataUrl', 'cvFileName', 'cvDataUrl',
+          'theme', 'sectionVisibility', 'highlights', 'projects', 'services', 'about',
+          'learningTracks', 'initiative', 'articles', 'skills', 'customPages',
+          'uploadedFiles', 'socials', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(siteId) && siteId == 'main';
+    }
+
+    // Publicly readable uploaded media blobs referenced by media://{mediaId}, writable ONLY by nvisit9@gmail.com
+    match /portfolio_media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if false;
+
+      allow create: if isOwner()
+        && isValidId(mediaId)
+        && isValidPortfolioMedia(incoming(), mediaId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(mediaId)
+        && isValidPortfolioMedia(incoming(), mediaId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().mediaId == existing().mediaId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['mimeType', 'dataUrl', 'updatedAt']);
+
+      allow delete: if isOwner() && isValidId(mediaId);
+    }
+  }
+}
