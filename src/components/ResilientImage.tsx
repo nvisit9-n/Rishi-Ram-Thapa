@@ -24,7 +24,7 @@ export function ResilientImage({
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [errorSrc, setErrorSrc] = useState<string | null>(null);
 
-  const isLoaded = loadedSrc === src;
+  const isLoaded = src.startsWith('data:') || loadedSrc === src;
   const hasError = errorSrc === src;
 
   useEffect(() => {
@@ -66,13 +66,13 @@ export function ResilientImage({
         src={src}
         alt={alt}
         loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
+        decoding={priority ? 'sync' : 'async'}
         fetchPriority={priority ? 'high' : 'auto'}
         referrerPolicy="no-referrer"
         onLoad={() => setLoadedSrc(src)}
         onError={() => setErrorSrc(src)}
         className={`${className} ${
-          revealOnView ? 'transition-[opacity,transform] duration-300 ease-out' : 'transition-opacity duration-200 ease-out'
+          revealOnView ? 'transition-[opacity,transform] duration-200 ease-out' : 'transition-opacity duration-150 ease-out'
         } ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
       />
     </div>

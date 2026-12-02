@@ -22,9 +22,11 @@ import {
   PORTFOLIO_SITE_DOC_ID,
   applyCachedMediaRefs,
   hydrateSiteDataMedia,
+  hydrateVisualMediaOnly,
   normalizeSiteData,
   resolvePortraitOnly,
   saveSiteDataToFirestore,
+  seedMediaCacheFromStorage,
 } from './services/portfolioSync';
 import { CORPORATE_EASE } from './components/MotionPrimitives';
 import { Navbar } from './components/Navbar';
@@ -126,7 +128,13 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [isPortraitLoading, setIsPortraitLoading] = useState<boolean>(false);
 
-  const mediaCacheRef = useRef<Map<string, string>>(new Map());
+  const mediaCacheRef = useRef<Map<string, string> | null>(null);
+  if (!mediaCacheRef.current) {
+    const initialMap = new Map<string, string>();
+    seedMediaCacheFromStorage(initialMap);
+    mediaCacheRef.current = initialMap;
+  }
+  const mediaCache = mediaCacheRef.current;
   const cloudDocExistsRef = useRef<boolean | null>(null);
   const seededLegacyRef = useRef<boolean>(false);
 
@@ -194,17 +202,17 @@ export default function App() {
             normalized.portraitDataUrl?.startsWith('media://')
           );
 
-          // Apply text/theme/cached media immediately without blocking on background PDFs or articles
+          // Apply text/theme/cached media immediately without flashing previously loaded images
           setSiteData((prev) => {
-            const immediate = applyCachedMediaRefs(normalized, mediaCacheRef.current, prev.portraitDataUrl);
+            const immediate = applyCachedMediaRefs(normalized, mediaCache, prev);
             if (hasUnresolvedPortrait && !immediate.portraitDataUrl) {
               setIsPortraitLoading(true);
             }
             return immediate;
           });
 
-          // Priority 1: Resolve Hero portrait first (1 small doc) so profile appears immediately
-          void resolvePortraitOnly(normalized.portraitDataUrl, mediaCacheRef.current)
+          // Priority 1: Resolve Hero portrait first (1 small doc)
+          void resolvePortraitOnly(normalized.portraitDataUrl, mediaCache)
             .then((resolvedPortrait) => {
               setIsPortraitLoading(false);
               setSiteData((prev) => {
@@ -217,8 +225,26 @@ export default function App() {
               setIsPortraitLoading(false);
             });
 
-          // Priority 2: Hydrate remaining media (projects, initiative, articles, CV, files) in background
-          void hydrateSiteDataMedia(normalized, mediaCacheRef.current)
+          // Priority 2: Hydrate all visual images (projects, initiative, articles) before heavy CV/Vault PDFs
+          void hydrateVisualMediaOnly(normalized, mediaCache)
+            .then((visualHydrated) => {
+              setIsPortraitLoading(false);
+              setSiteData((prev) => {
+                const merged: PortfolioSiteData = {
+                  ...visualHydrated,
+                  cvDataUrl: prev.cvDataUrl,
+                  uploadedFiles: prev.uploadedFiles,
+                };
+                savePublicCache(merged);
+                return merged;
+              });
+            })
+            .catch(() => {
+              setIsPortraitLoading(false);
+            });
+
+          // Priority 3: Hydrate remaining CV / Resource Vault files in background
+          void hydrateSiteDataMedia(normalized, mediaCache)
             .then((hydrated) => {
               setIsPortraitLoading(false);
               setSiteData(hydrated);
@@ -238,7 +264,27 @@ export default function App() {
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [mediaCache]);
+
+  // Background idle preloader for visible project covers, initiative, and article thumbnails
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      const candidateUrls = [
+        siteData.portraitDataUrl,
+        ...siteData.projects.slice(0, 8).map((p) => p.imageUrl),
+        siteData.initiative.imageUrl,
+        ...siteData.articles.slice(0, 4).map((a) => a.imageUrl),
+      ];
+      for (const url of candidateUrls) {
+        if (!url || url.startsWith('data:') || url.startsWith('media://')) continue;
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.src = url;
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [siteData.portraitDataUrl, siteData.projects, siteData.initiative.imageUrl, siteData.articles]);
 
   // If the owner logs in for the first time and has legacy localStorage customizations, migrate once to Firestore
   useEffect(() => {
@@ -249,12 +295,12 @@ export default function App() {
     if (!legacyDraft) return;
 
     seededLegacyRef.current = true;
-    void saveSiteDataToFirestore(legacyDraft, authUser.uid, mediaCacheRef.current).catch(
+    void saveSiteDataToFirestore(legacyDraft, authUser.uid, mediaCache).catch(
       (err) => {
         console.error('Legacy migration skipped:', err);
       }
     );
-  }, [isOwner, authUser]);
+  }, [isOwner, authUser, mediaCache]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -332,7 +378,7 @@ export default function App() {
     setSyncNotice(null);
     setSiteData(nextData);
     savePublicCache(nextData);
-    void saveSiteDataToFirestore(nextData, authUser.uid, mediaCacheRef.current).catch(
+    void saveSiteDataToFirestore(nextData, authUser.uid, mediaCache).catch(
       (error) => {
         const msg = error instanceof Error ? error.message : 'Unable to save changes to cloud.';
         setSyncNotice(msg);

@@ -21,8 +21,8 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 
 export async function processUploadedImage(
   file: File,
-  maxDimension = 1400,
-  quality = 0.84
+  maxDimension = 1200,
+  quality = 0.8
 ): Promise<string> {
   const rawUrl = await readFileAsDataUrl(file);
   if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
@@ -33,7 +33,7 @@ export async function processUploadedImage(
     const img = new Image();
     img.onload = () => {
       const { width, height } = img;
-      if (width <= maxDimension && height <= maxDimension && file.size < 450 * 1024) {
+      if (width <= maxDimension && height <= maxDimension && file.size < 220 * 1024) {
         resolve(rawUrl);
         return;
       }
@@ -55,7 +55,7 @@ export async function processUploadedImage(
       const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
       let result = canvas.toDataURL(outputType, quality);
 
-      if (result.length > 550000) {
+      if (result.length > 290000) {
         const jpegCanvas = document.createElement('canvas');
         jpegCanvas.width = targetWidth;
         jpegCanvas.height = targetHeight;
@@ -64,8 +64,8 @@ export async function processUploadedImage(
           jCtx.fillStyle = '#FFFFFF';
           jCtx.fillRect(0, 0, targetWidth, targetHeight);
           jCtx.drawImage(img, 0, 0, targetWidth, targetHeight);
-          result = jpegCanvas.toDataURL('image/jpeg', 0.82);
-          if (result.length > 550000) {
+          result = jpegCanvas.toDataURL('image/jpeg', 0.8);
+          if (result.length > 290000) {
             result = jpegCanvas.toDataURL('image/jpeg', 0.68);
           }
         }

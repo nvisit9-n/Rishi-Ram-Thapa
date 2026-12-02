@@ -20,6 +20,34 @@ export const PORTFOLIO_SITE_DOC_ID = 'main';
 export const PORTFOLIO_MEDIA_COLLECTION = 'portfolio_media';
 export const MEDIA_PREFIX = 'media://';
 const MAX_MEDIA_DATA_URL_LENGTH = 890000;
+const LOCAL_MEDIA_CACHE_PREFIX = 'rishi_media_item_v1:';
+const pendingMediaFetches = new Map<string, Promise<string | null>>();
+
+export function seedMediaCacheFromStorage(mediaCache: Map<string, string>): void {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(LOCAL_MEDIA_CACHE_PREFIX)) {
+        const mediaId = key.slice(LOCAL_MEDIA_CACHE_PREFIX.length);
+        const val = localStorage.getItem(key);
+        if (mediaId && val) {
+          mediaCache.set(mediaId, val);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+}
+
+function persistMediaEntryLocally(mediaId: string, dataUrl: string): void {
+  if (dataUrl.length > 350000) return;
+  try {
+    localStorage.setItem(`${LOCAL_MEDIA_CACHE_PREFIX}${mediaId}`, dataUrl);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export interface StoredPortfolioSiteDoc extends PortfolioSiteData {
   schemaVersion: number;
@@ -65,6 +93,27 @@ function extractMimeType(dataUrl: string): string {
 function clampString(val: string | undefined | null, maxLen: number): string {
   if (!val) return '';
   return String(val).slice(0, maxLen);
+}
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const result: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (v !== undefined) {
+          result[k] = stripUndefinedDeep(v);
+        }
+      }
+      return result as T;
+    }
+  }
+  return value;
 }
 
 export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSiteData {
@@ -154,6 +203,7 @@ async function ensureMediaStored(
       });
     }
     mediaCache.set(mediaId, dataUrl);
+    persistMediaEntryLocally(mediaId, dataUrl);
     return refUri;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, mediaPath);
@@ -173,20 +223,31 @@ async function resolveMediaRef(
   const cached = mediaCache.get(mediaId);
   if (cached) return cached;
 
+  const existingInFlight = pendingMediaFetches.get(mediaId);
+  if (existingInFlight) return existingInFlight;
+
   const mediaPath = `${PORTFOLIO_MEDIA_COLLECTION}/${mediaId}`;
-  try {
-    const snap = await getDoc(doc(db, PORTFOLIO_MEDIA_COLLECTION, mediaId));
-    if (snap.exists()) {
-      const dataUrl = snap.data()?.dataUrl;
-      if (typeof dataUrl === 'string') {
-        mediaCache.set(mediaId, dataUrl);
-        return dataUrl;
+  const promise = (async (): Promise<string | null> => {
+    try {
+      const snap = await getDoc(doc(db, PORTFOLIO_MEDIA_COLLECTION, mediaId));
+      if (snap.exists()) {
+        const dataUrl = snap.data()?.dataUrl;
+        if (typeof dataUrl === 'string') {
+          mediaCache.set(mediaId, dataUrl);
+          persistMediaEntryLocally(mediaId, dataUrl);
+          return dataUrl;
+        }
       }
+      return null;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, mediaPath);
+    } finally {
+      pendingMediaFetches.delete(mediaId);
     }
-    return null;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, mediaPath);
-  }
+  })();
+
+  pendingMediaFetches.set(mediaId, promise);
+  return promise;
 }
 
 export async function resolvePortraitOnly(
@@ -199,34 +260,55 @@ export async function resolvePortraitOnly(
 export function applyCachedMediaRefs(
   siteData: PortfolioSiteData,
   mediaCache: Map<string, string>,
-  fallbackPortrait: string | null = null
+  prevSiteData: PortfolioSiteData | null = null
 ): PortfolioSiteData {
   const fromCache = (val: string | null): string | null => {
     if (!val) return null;
     if (!val.startsWith(MEDIA_PREFIX)) return val;
     return mediaCache.get(val.slice(MEDIA_PREFIX.length)) || null;
   };
-  const strFromCache = (val: string): string => fromCache(val) || '';
+  const strFromCache = (val: string, fallback = ''): string => fromCache(val) || fallback;
+
+  const prevProjectMap = new Map(
+    (prevSiteData?.projects || []).map((proj) => [proj.id, proj])
+  );
+  const prevArticleMap = new Map(
+    (prevSiteData?.articles || []).map((art) => [art.id, art])
+  );
 
   return {
     ...siteData,
-    portraitDataUrl: fromCache(siteData.portraitDataUrl) ?? fallbackPortrait,
-    cvDataUrl: fromCache(siteData.cvDataUrl),
+    portraitDataUrl:
+      fromCache(siteData.portraitDataUrl) ?? prevSiteData?.portraitDataUrl ?? null,
+    cvDataUrl: fromCache(siteData.cvDataUrl) ?? prevSiteData?.cvDataUrl ?? null,
     initiative: {
       ...siteData.initiative,
-      imageUrl: strFromCache(siteData.initiative.imageUrl),
+      imageUrl: strFromCache(
+        siteData.initiative.imageUrl,
+        prevSiteData?.initiative?.imageUrl || ''
+      ),
     },
-    projects: siteData.projects.map((p) => ({
-      ...p,
-      imageUrl: strFromCache(p.imageUrl),
-      galleryImages: Array.isArray(p.galleryImages)
-        ? p.galleryImages.map((g) => strFromCache(g)).filter(Boolean)
-        : undefined,
-    })),
-    articles: siteData.articles.map((a) => ({
-      ...a,
-      imageUrl: strFromCache(a.imageUrl),
-    })),
+    projects: siteData.projects.map((p) => {
+      const { galleryImages: rawGallery, ...rest } = p;
+      const prevProj = prevProjectMap.get(p.id);
+      const cachedGallery = Array.isArray(rawGallery)
+        ? rawGallery
+            .map((g, gIdx) => strFromCache(g, prevProj?.galleryImages?.[gIdx] || ''))
+            .filter(Boolean)
+        : [];
+      return {
+        ...rest,
+        imageUrl: strFromCache(p.imageUrl, prevProj?.imageUrl || ''),
+        ...(cachedGallery.length > 0 ? { galleryImages: cachedGallery } : {}),
+      };
+    }),
+    articles: siteData.articles.map((a) => {
+      const prevArt = prevArticleMap.get(a.id);
+      return {
+        ...a,
+        imageUrl: strFromCache(a.imageUrl, prevArt?.imageUrl || ''),
+      };
+    }),
     customPages: siteData.customPages.map((page) => ({
       ...page,
       bannerImage: strFromCache(page.bannerImage),
@@ -239,6 +321,62 @@ export function applyCachedMediaRefs(
       ...f,
       dataUrl: strFromCache(f.dataUrl),
     })),
+  };
+}
+
+export async function hydrateVisualMediaOnly(
+  siteData: PortfolioSiteData,
+  mediaCache: Map<string, string>
+): Promise<PortfolioSiteData> {
+  const resolveStr = async (val: string) => (await resolveMediaRef(val, mediaCache)) || '';
+
+  const [portraitDataUrl, initiativeImageUrl, projects, articles, customPages] =
+    await Promise.all([
+      resolveMediaRef(siteData.portraitDataUrl, mediaCache),
+      resolveStr(siteData.initiative.imageUrl),
+      Promise.all(
+        siteData.projects.map(async (p) => {
+          const { galleryImages: rawGallery, ...rest } = p;
+          const resolvedGallery = Array.isArray(rawGallery)
+            ? (await Promise.all(rawGallery.map((g) => resolveStr(g)))).filter(Boolean)
+            : [];
+          return {
+            ...rest,
+            imageUrl: await resolveStr(p.imageUrl),
+            ...(resolvedGallery.length > 0 ? { galleryImages: resolvedGallery } : {}),
+          };
+        })
+      ),
+      Promise.all(
+        siteData.articles.map(async (a) => ({
+          ...a,
+          imageUrl: await resolveStr(a.imageUrl),
+        }))
+      ),
+      Promise.all(
+        siteData.customPages.map(async (page) => ({
+          ...page,
+          bannerImage: await resolveStr(page.bannerImage),
+          blocks: await Promise.all(
+            page.blocks.map(async (blk) => ({
+              ...blk,
+              imageUrl: await resolveStr(blk.imageUrl),
+            }))
+          ),
+        }))
+      ),
+    ]);
+
+  return {
+    ...siteData,
+    portraitDataUrl,
+    initiative: {
+      ...siteData.initiative,
+      imageUrl: initiativeImageUrl,
+    },
+    projects,
+    articles,
+    customPages,
   };
 }
 
@@ -261,13 +399,17 @@ export async function hydrateSiteDataMedia(
     resolveMediaRef(siteData.cvDataUrl, mediaCache),
     resolveStr(siteData.initiative.imageUrl),
     Promise.all(
-      siteData.projects.map(async (p) => ({
-        ...p,
-        imageUrl: await resolveStr(p.imageUrl),
-        galleryImages: Array.isArray(p.galleryImages)
-          ? (await Promise.all(p.galleryImages.map((g) => resolveStr(g)))).filter(Boolean)
-          : undefined,
-      }))
+      siteData.projects.map(async (p) => {
+        const { galleryImages: rawGallery, ...rest } = p;
+        const resolvedGallery = Array.isArray(rawGallery)
+          ? (await Promise.all(rawGallery.map((g) => resolveStr(g)))).filter(Boolean)
+          : [];
+        return {
+          ...rest,
+          imageUrl: await resolveStr(p.imageUrl),
+          ...(resolvedGallery.length > 0 ? { galleryImages: resolvedGallery } : {}),
+        };
+      })
     ),
     Promise.all(
       siteData.articles.map(async (a) => ({
@@ -331,22 +473,21 @@ export async function saveSiteDataToFirestore(
     extStr(data.initiative.imageUrl),
     Promise.all(
       data.projects.slice(0, 40).map(async (p) => {
-        const storedGallery = Array.isArray(p.galleryImages)
+        const { galleryImages: rawGallery, ...rest } = p;
+        const storedGallery = Array.isArray(rawGallery)
           ? (
               await Promise.all(
-                p.galleryImages
+                rawGallery
                   .slice(0, 12)
                   .filter(Boolean)
                   .map(async (g) => clampString(await extStr(g), 400))
               )
             ).filter(Boolean)
-          : undefined;
+          : [];
         return {
-          ...p,
+          ...rest,
           imageUrl: clampString(await extStr(p.imageUrl), 400),
-          ...(storedGallery && storedGallery.length > 0
-            ? { galleryImages: storedGallery }
-            : {}),
+          ...(storedGallery.length > 0 ? { galleryImages: storedGallery } : {}),
         };
       })
     ),
@@ -406,6 +547,8 @@ export async function saveSiteDataToFirestore(
     socials: data.socials,
   };
 
+  const sanitizedPayload = stripUndefinedDeep(cleanPayload);
+
   const docPath = `${PORTFOLIO_SITE_COLLECTION}/${PORTFOLIO_SITE_DOC_ID}`;
   const siteRef = doc(db, PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID);
 
@@ -413,12 +556,12 @@ export async function saveSiteDataToFirestore(
     const existingSnap = await getDoc(siteRef);
     if (!existingSnap.exists()) {
       await setDoc(siteRef, {
-        ...cleanPayload,
+        ...sanitizedPayload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
-      const { ownerUid: _omitOwner, ...updatableFields } = cleanPayload;
+      const { ownerUid: _omitOwner, ...updatableFields } = sanitizedPayload;
       await updateDoc(siteRef, {
         ...updatableFields,
         updatedAt: serverTimestamp(),

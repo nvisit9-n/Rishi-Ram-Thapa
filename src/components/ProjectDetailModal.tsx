@@ -55,6 +55,16 @@ export function ProjectDetailModal({
   }, [project?.id]);
 
   useEffect(() => {
+    if (!project || allImages.length <= 1 || typeof window === 'undefined') return;
+    for (const url of allImages) {
+      if (!url || url.startsWith('data:') || url.startsWith('media://')) continue;
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.src = url;
+    }
+  }, [project?.id, allImages]);
+
+  useEffect(() => {
     if (allImages.length > 0 && activeIndex >= allImages.length) {
       setActiveIndex(allImages.length - 1);
     }

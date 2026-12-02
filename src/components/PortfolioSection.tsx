@@ -16,6 +16,20 @@ const CARD_RATIO_CLASSES: Record<ImageRatioOption, string> = {
   '16:9': 'aspect-video',
 };
 
+const prefetchedUrlSet = new Set<string>();
+function prefetchUrls(urls: string[]): void {
+  if (typeof window === 'undefined') return;
+  for (const url of urls) {
+    if (!url || url.startsWith('data:') || url.startsWith('media://') || prefetchedUrlSet.has(url)) {
+      continue;
+    }
+    prefetchedUrlSet.add(url);
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.src = url;
+  }
+}
+
 interface PortfolioSectionProps {
   projects: PortfolioProject[];
   behanceUrl?: string;
@@ -161,6 +175,8 @@ export function PortfolioSection({
                   <button
                     type="button"
                     onClick={() => onSelectProject(project)}
+                    onMouseEnter={() => prefetchUrls(allImages)}
+                    onFocus={() => prefetchUrls(allImages)}
                     className="text-left flex flex-col flex-1 focus-visible:outline-2 focus-visible:outline-[var(--brand-accent)] focus-visible:outline-offset-[-2px]"
                   >
                     <div
@@ -175,6 +191,7 @@ export function PortfolioSection({
                                 src={img}
                                 alt={`${project.title} preview ${cIdx + 1}`}
                                 title={project.title}
+                                priority={idx < 4}
                                 className="w-full h-full object-cover"
                               />
                             ))}
@@ -186,6 +203,7 @@ export function PortfolioSection({
                                 src={collageImages[0]}
                                 alt={`${project.title} preview 1`}
                                 title={project.title}
+                                priority={idx < 4}
                                 className="w-full h-full object-cover"
                               />
                             </div>
@@ -194,6 +212,7 @@ export function PortfolioSection({
                                 src={collageImages[1]}
                                 alt={`${project.title} preview 2`}
                                 title={project.title}
+                                priority={idx < 4}
                                 className="w-full h-full object-cover"
                               />
                             </div>
@@ -202,6 +221,7 @@ export function PortfolioSection({
                                 src={collageImages[2]}
                                 alt={`${project.title} preview 3`}
                                 title={project.title}
+                                priority={idx < 4}
                                 className="w-full h-full object-cover"
                               />
                             </div>
@@ -214,6 +234,7 @@ export function PortfolioSection({
                                 src={img}
                                 alt={`${project.title} preview ${cIdx + 1}`}
                                 title={project.title}
+                                priority={idx < 4}
                                 className="w-full h-full object-cover"
                               />
                             ))}
@@ -224,6 +245,7 @@ export function PortfolioSection({
                           src={project.imageUrl}
                           alt={project.title}
                           title={project.title}
+                          priority={idx < 4}
                           className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
                         />
                       ) : (
