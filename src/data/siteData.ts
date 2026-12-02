@@ -108,6 +108,7 @@ export interface PortfolioProject {
   yearLabel: string;
   deliverables: string;
   imageUrl: string;
+  externalUrl?: string;
 }
 
 export interface LearningTrack {
@@ -252,6 +253,177 @@ export const PROJECT_CATEGORIES: ProjectCategory[] = [
   'Infographics & Data Visualization',
 ];
 
+export const BEHANCE_RISHI_PROJECTS: PortfolioProject[] = [
+  {
+    id: 'behance-251849409',
+    title: 'Asar 15 — Dhan Diwas',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Festive visual poster and social campaign graphic celebrating National Paddy Day (Asar 15 / Dhan Diwas).',
+    fullBrief:
+      'Published on Behance as part of Rishi Ram Thapa’s seasonal cultural visual series, combining traditional Nepalese agricultural motifs with balanced modern typography.',
+    clientLabel: 'Personal / Cultural Series',
+    yearLabel: 'Jun 2026',
+    deliverables: 'Social Poster · Campaign Visual',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/b48d63251849409.Y3JvcCwxODAwLDE0MDcsMCwyODk.jpg',
+    externalUrl: 'https://www.behance.net/gallery/251849409/Asar-15-Dhan-Diwas',
+  },
+  {
+    id: 'behance-248572633',
+    title: 'Happy New Year 2083',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Nepali New Year 2083 greeting artwork crafted for digital and social media brand communication.',
+    fullBrief:
+      'Festive greeting visual for Bikram Sambat 2083 designed with clean compositional hierarchy, cultural warmth, and high social readability.',
+    clientLabel: 'Festival Campaign',
+    yearLabel: 'May 2026',
+    deliverables: 'Greeting Graphic · Social Media Post',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/404/b4c157248572633.Y3JvcCwxODAxLDE0MDgsMCwxODI.jpg',
+    externalUrl: 'https://www.behance.net/gallery/248572633/Happy-new-year-2083',
+  },
+  {
+    id: 'behance-248572273',
+    title: 'Loktantra Diwas 2083',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Civic commemorative graphic celebrating Democracy Day (Loktantra Diwas 2083) in Nepal.',
+    fullBrief:
+      'Editorial and civic social visual honoring Loktantra Diwas 2083 with patriotic color restraint, structured typography, and institutional clarity.',
+    clientLabel: 'Civic & National Day Series',
+    yearLabel: 'May 2026',
+    deliverables: 'Commemorative Poster · Digital Visual',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/d5442b248572273.Y3JvcCwxNDEwLDExMDMsMTk1LDM1Ng.jpg',
+    externalUrl: 'https://www.behance.net/gallery/248572273/Laoktantra-Diwas-2083',
+  },
+  {
+    id: 'behance-248572167',
+    title: 'International Labour Day',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Commemorative social campaign design honoring workforce contribution on International Labour Day.',
+    fullBrief:
+      'Clean institutional campaign design created for May 1 International Labour Day, pairing bold visual iconography with clear typographic balance.',
+    clientLabel: 'Civic & Global Day Series',
+    yearLabel: 'May 2026',
+    deliverables: 'Campaign Artwork · Social Graphic',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/374de8248572167.Y3JvcCwxODk2LDE0ODMsMCwzMDU.jpg',
+    externalUrl: 'https://www.behance.net/gallery/248572167/International-Labour-Day',
+  },
+  {
+    id: 'behance-247276637',
+    title: 'Ram Nawami Greeting Design',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Devotional festival visual and social post artwork celebrating Ram Nawami.',
+    fullBrief:
+      'Cultural greeting composition featuring refined color harmony and typographic framing for Ram Nawami social broadcasts.',
+    clientLabel: 'Cultural Festival Series',
+    yearLabel: 'Apr 2026',
+    deliverables: 'Festival Poster · Digital Card',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/0646e9247276637.Y3JvcCwxNzY1LDEzODEsNjEsMjM1.jpg',
+    externalUrl: 'https://www.behance.net/gallery/247276637/Ramnawani',
+  },
+  {
+    id: 'behance-247276429',
+    title: 'Oxford Education Consultancy Reels',
+    category: 'Brand Identity & Logo Design',
+    shortDescription:
+      'Branded consultancy reels cover and promotional social visual system for Oxford Education.',
+    fullBrief:
+      'Client social branding and reels layout designed for Oxford Education Consultancy, engineered for quick scannability and consistent brand recognition.',
+    clientLabel: 'Oxford Education Consultancy',
+    yearLabel: 'Apr 2026',
+    deliverables: 'Reels Cover · Social Brand Visual',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/ac4a8a247276429.Y3JvcCw5ODIsNzY4LDQ4LDE4NA.jpg',
+    externalUrl: 'https://www.behance.net/gallery/247276429/Consultancy-reels-oxford-education',
+  },
+  {
+    id: 'behance-243189713',
+    title: 'Sahid Diwas (Martyrs’ Day)',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Tribute poster design honoring Nepal’s martyrs on Sahid Diwas.',
+    fullBrief:
+      'Respectful, minimal commemorative artwork created for Sahid Diwas using disciplined composition and sober editorial typography.',
+    clientLabel: 'Civic & National Day Series',
+    yearLabel: 'Jan 2026',
+    deliverables: 'Tribute Poster · Social Graphic',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/2373ce243189713.Y3JvcCwxMTk2LDkzNiwzOCwzMg.jpg',
+    externalUrl: 'https://www.behance.net/gallery/243189713/Sahid-Diwas',
+  },
+  {
+    id: 'behance-242745523',
+    title: 'Happy Saraswati Puja',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Festival greeting artwork celebrating Basanta Panchami & Saraswati Puja.',
+    fullBrief:
+      'Educational and cultural visual tribute for Saraswati Puja celebrating knowledge, learning, and artistic craft.',
+    clientLabel: 'Cultural Festival Series',
+    yearLabel: 'Jan 2026',
+    deliverables: 'Greeting Design · Social Post',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/583ef4242745523.Y3JvcCwxNjY3LDEzMDQsMjAsOA.jpg',
+    externalUrl: 'https://www.behance.net/gallery/242745523/Happy-Sarasoti-puja-Sarasoti-puja-ko-suvakman',
+  },
+  {
+    id: 'behance-241371841',
+    title: 'Tamu Lhosar Design',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Cultural celebration poster crafted for Tamu Lhosar greetings.',
+    fullBrief:
+      'Vibrant yet structured festive greeting layout created for Tamu Lhosar digital communication.',
+    clientLabel: 'Cultural Festival Series',
+    yearLabel: 'Jan 2026',
+    deliverables: 'Festival Poster · Campaign Visual',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/400d17241371841.Y3JvcCwxNjIxLDEyNjcsNjAsMjg.jpg',
+    externalUrl: 'https://www.behance.net/gallery/241371841/Tamu-lhosar-Design',
+  },
+  {
+    id: 'behance-241371687',
+    title: 'Happy New Year 2026 Design',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Clean celebratory typographic graphic for New Year 2026 greetings.',
+    fullBrief:
+      'Modern New Year social campaign composition emphasizing clean typography and bold focal hierarchy.',
+    clientLabel: 'Seasonal Campaign',
+    yearLabel: 'Jan 2026',
+    deliverables: 'Greeting Card · Social Visual',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/0cff74241371687.Y3JvcCwxNzIzLDEzNDgsMCww.jpg',
+    externalUrl: 'https://www.behance.net/gallery/241371687/Happy-new-year-Design',
+  },
+  {
+    id: 'behance-239878507',
+    title: 'Dhanya Purnima, Yomari Punhi & Udhauli',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'Multi-cultural harvest festival greeting celebrating Dhanya Purnima, Yomari Punhi, and Udhauli Parba.',
+    fullBrief:
+      'Inclusive cultural visual bringing together Dhanya Purnima, Yomari Punhi, and Udhauli Parba celebrations into a cohesive editorial layout.',
+    clientLabel: 'Cultural Festival Series',
+    yearLabel: 'Dec 2025',
+    deliverables: 'Festival Poster · Digital Artwork',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/24b80b239878507.Y3JvcCwxNzIwLDEzNDYsNCww.jpg',
+    externalUrl: 'https://www.behance.net/gallery/239878507/Dhanya-purnima-Yomori-Punhi-Udhauli-Parba-Greeting',
+  },
+  {
+    id: 'behance-236846279',
+    title: 'Tihar Greeting Design — Subha Dipawali',
+    category: 'Social Media Campaign Design',
+    shortDescription:
+      'All-in-one Tihar & Subha Dipawali festive campaign visual showcase.',
+    fullBrief:
+      'Warm celebratory greeting visual designed for Tihar and Dipawali social campaigns, showcasing festive lighting aesthetics and crisp headline layout.',
+    clientLabel: 'Cultural Festival Series',
+    yearLabel: 'Oct 2025',
+    deliverables: 'Festival Suite · Campaign Graphic',
+    imageUrl: 'https://mir-s3-cdn-cf.behance.net/projects/808/7b83de236846279.Y3JvcCwxODY0LDE0NTgsNjksMzI3.jpg',
+    externalUrl: 'https://www.behance.net/gallery/236846279/Tihar-Greeting-Design-all-in-one-Suva-Dipawali',
+  },
+];
+
 export const ARTICLE_CATEGORIES: ArticleCategory[] = [
   'Banking',
   'Economics',
@@ -321,60 +493,7 @@ export const DEFAULT_SITE_DATA: PortfolioSiteData = {
       note: 'Iterative Craft & Analytical Study (Editable)',
     },
   ],
-  projects: [
-    {
-      id: 'proj-brand-identity',
-      title: 'Corporate Brand System & Stationery Architecture',
-      category: 'Brand Identity & Logo Design',
-      shortDescription:
-        'Modular monogram mark, editorial typography hierarchy, and print-ready corporate stationery guidelines.',
-      fullBrief:
-        'Sample portfolio entry ready for replacement with an actual client project. Demonstrates structured logo grid construction, clear typographic scales, and cohesive stationery specifications across print and digital assets.',
-      clientLabel: 'Placeholder · Replace with Client Name',
-      yearLabel: 'Sample Entry',
-      deliverables: 'Logo Suite · Brand Guidelines · Business Cards · Letterhead',
-      imageUrl: '/src/assets/images/work_brand_system_1795686586530.jpg',
-    },
-    {
-      id: 'proj-social-campaign',
-      title: 'Corporate Social Media Campaign Grid System',
-      category: 'Social Media Campaign Design',
-      shortDescription:
-        'Cohesive multi-format social visual language engineered for brand consistency and high readability.',
-      fullBrief:
-        'Sample portfolio entry demonstrating modular social campaign grids, consistent color discipline, and reusable content calendar templates built for institutional and corporate communication teams.',
-      clientLabel: 'Placeholder · Replace with Client Name',
-      yearLabel: 'Sample Entry',
-      deliverables: 'Campaign Visual System · Carousel Templates · Grid Guidelines',
-      imageUrl: '/src/assets/images/work_social_campaign_1795687790749.jpg',
-    },
-    {
-      id: 'proj-brochure-print',
-      title: 'Institutional Annual Report & Print Publication',
-      category: 'Brochure & Print Design',
-      shortDescription:
-        'Swiss-grid multi-page publication balancing dense corporate data tables with calm white space.',
-      fullBrief:
-        'Sample portfolio entry highlighting editorial book design, structured column grids, clean financial charts, and pre-press layout accuracy for corporate annual reports and institutional brochures.',
-      clientLabel: 'Placeholder · Replace with Client Name',
-      yearLabel: 'Sample Entry',
-      deliverables: 'Multi-Page Layout · Editorial Charts · Print-Ready Files',
-      imageUrl: '/src/assets/images/work_editorial_report_1795686586516.jpg',
-    },
-    {
-      id: 'proj-infographics-viz',
-      title: 'Public Administration & Workflow Infographics',
-      category: 'Infographics & Data Visualization',
-      shortDescription:
-        'Visual hierarchy systems transforming complex civic workflows and fiscal indicators into clear diagrams.',
-      fullBrief:
-        'Sample portfolio entry bridging graphic communication with public policy and banking concepts—converting multi-step processes and statistical comparisons into scannable visual posters.',
-      clientLabel: 'Placeholder · Replace with Client Name',
-      yearLabel: 'Sample Entry',
-      deliverables: 'Process Flowcharts · Statistical Posters · Visual Briefs',
-      imageUrl: '/src/assets/images/work_civic_infographic_1795686587301.jpg',
-    },
-  ],
+  projects: BEHANCE_RISHI_PROJECTS,
   services: [
     {
       id: 'srv-brand-identity',
@@ -582,7 +701,7 @@ export const DEFAULT_SITE_DATA: PortfolioSiteData = {
   customPages: [],
   uploadedFiles: [],
   socials: {
-    behance: '',
+    behance: 'https://www.behance.net/rishiramthapa',
     youtube: '',
     linkedin: '',
     github: '',

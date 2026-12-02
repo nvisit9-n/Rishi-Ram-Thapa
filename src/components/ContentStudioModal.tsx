@@ -15,6 +15,7 @@ import {
   ARTICLE_CATEGORIES,
   ArticleCategory,
   ArticleItem,
+  BEHANCE_RISHI_PROJECTS,
   BODY_FONT_OPTIONS,
   BodyFontOption,
   COLOR_PALETTE_PRESETS,
@@ -1130,18 +1131,36 @@ export function ContentStudioModal({
           {/* TAB 4: PROJECTS (WITH DIRECT IMAGE UPLOAD & DELETE) */}
           {activeTab === 'projects' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs font-medium text-[#64748B] dark:text-slate-400">
-                  Upload, replace, or delete project images and case details
+                  Upload, replace, or delete project images and Behance links
                 </span>
-                <button
-                  type="button"
-                  onClick={handleAddProject}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-lg"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Add Project</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const existingIds = new Set(data.projects.map((p) => p.id));
+                      const missing = BEHANCE_RISHI_PROJECTS.filter(
+                        (p) => !existingIds.has(p.id)
+                      );
+                      onUpdate({
+                        ...data,
+                        projects: [...missing, ...data.projects],
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[var(--brand-primary)] dark:text-slate-100 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] rounded-lg"
+                  >
+                    <span>Load Behance Works ({BEHANCE_RISHI_PROJECTS.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddProject}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-lg"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Add Project</span>
+                  </button>
+                </div>
               </div>
 
               {data.projects.map((proj, idx) => (
@@ -1319,6 +1338,41 @@ export function ContentStudioModal({
                         onChange={(e) => {
                           const next = [...data.projects];
                           next[idx] = { ...proj, deliverables: e.target.value };
+                          onUpdate({ ...data, projects: next });
+                        }}
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelClass}>Image URL (optional — or upload above)</label>
+                      <input
+                        type="url"
+                        value={proj.imageUrl.startsWith('data:') ? '' : proj.imageUrl}
+                        placeholder={
+                          proj.imageUrl.startsWith('data:')
+                            ? 'Uploaded custom image active'
+                            : 'https://... or /src/assets/...'
+                        }
+                        onChange={(e) => {
+                          const next = [...data.projects];
+                          next[idx] = { ...proj, imageUrl: e.target.value };
+                          onUpdate({ ...data, projects: next });
+                        }}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Behance / Live Project Link (optional)</label>
+                      <input
+                        type="url"
+                        value={proj.externalUrl || ''}
+                        placeholder="https://www.behance.net/gallery/..."
+                        onChange={(e) => {
+                          const next = [...data.projects];
+                          next[idx] = { ...proj, externalUrl: e.target.value };
                           onUpdate({ ...data, projects: next });
                         }}
                         className={inputClass}

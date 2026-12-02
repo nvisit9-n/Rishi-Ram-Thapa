@@ -161,14 +161,32 @@ export function ProjectDetailModal({
                 </button>
               )}
 
-              <a
-                href="#contact"
-                onClick={onClose}
-                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[40px] text-xs font-semibold text-white bg-[var(--brand-accent)] hover:opacity-90 rounded-lg transition-opacity"
-              >
-                <span>Discuss Similar Work</span>
-                <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-              </a>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {project.externalUrl && (
+                  <a
+                    href={project.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold text-[#0B1933] dark:text-slate-100 border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)] rounded-lg transition-colors"
+                  >
+                    <span>
+                      {project.externalUrl.toLowerCase().includes('behance.net')
+                        ? 'View on Behance'
+                        : 'Open Project Link'}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+                )}
+
+                <a
+                  href="#contact"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[40px] text-xs font-semibold text-white bg-[var(--brand-accent)] hover:opacity-90 rounded-lg transition-opacity"
+                >
+                  <span>Discuss Similar Work</span>
+                  <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                </a>
+              </div>
             </div>
           </div>
         </div>

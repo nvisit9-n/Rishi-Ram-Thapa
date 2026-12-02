@@ -56,7 +56,7 @@ const OwnerAuthModal = lazy(() =>
 );
 
 const LEGACY_STORAGE_KEY = 'rishi_ram_thapa_dynamic_v2';
-const PUBLIC_CACHE_KEY = 'rishi_ram_thapa_public_cache_v1';
+const PUBLIC_CACHE_KEY = 'rishi_ram_thapa_public_cache_v2';
 const THEME_STORAGE_KEY = 'rishi_ram_thapa_theme_v1';
 
 const OPTIONAL_GOOGLE_FONT_SPECS: Record<string, string> = {
@@ -451,6 +451,7 @@ export default function App() {
                 {siteData.sectionVisibility.portfolio && (
                   <PortfolioSection
                     projects={siteData.projects}
+                    behanceUrl={siteData.socials.behance}
                     onSelectProject={(project) => setSelectedProject(project)}
                   />
                 )}

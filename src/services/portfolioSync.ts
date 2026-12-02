@@ -8,7 +8,9 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
+  BEHANCE_RISHI_PROJECTS,
   DEFAULT_SITE_DATA,
+  PortfolioProject,
   PortfolioSiteData,
 } from '../data/siteData';
 import { OperationType, db, handleFirestoreError } from '../firebase';
@@ -24,6 +26,20 @@ export interface StoredPortfolioSiteDoc extends PortfolioSiteData {
   ownerUid: string;
   createdAt?: Timestamp | FieldValue;
   updatedAt?: Timestamp | FieldValue;
+}
+
+const LEGACY_SAMPLE_PROJECT_IDS = new Set([
+  'proj-brand-identity',
+  'proj-social-campaign',
+  'proj-brochure-print',
+  'proj-infographics-viz',
+]);
+
+function isUntouchedLegacySamples(projects: PortfolioProject[]): boolean {
+  return (
+    projects.length === 4 &&
+    projects.every((p) => LEGACY_SAMPLE_PROJECT_IDS.has(p.id))
+  );
 }
 
 function hashStringFnv1a(str: string): string {
@@ -52,6 +68,18 @@ function clampString(val: string | undefined | null, maxLen: number): string {
 }
 
 export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSiteData {
+  const mergedSocials = { ...DEFAULT_SITE_DATA.socials, ...(raw.socials || {}) };
+  if (!mergedSocials.behance) {
+    mergedSocials.behance = DEFAULT_SITE_DATA.socials.behance;
+  }
+
+  const rawProjects = Array.isArray(raw.projects)
+    ? raw.projects
+    : DEFAULT_SITE_DATA.projects;
+  const resolvedProjects = isUntouchedLegacySamples(rawProjects)
+    ? BEHANCE_RISHI_PROJECTS
+    : rawProjects;
+
   return {
     ...DEFAULT_SITE_DATA,
     ...raw,
@@ -62,13 +90,11 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
     },
     about: { ...DEFAULT_SITE_DATA.about, ...(raw.about || {}) },
     initiative: { ...DEFAULT_SITE_DATA.initiative, ...(raw.initiative || {}) },
-    socials: { ...DEFAULT_SITE_DATA.socials, ...(raw.socials || {}) },
+    socials: mergedSocials,
     highlights: Array.isArray(raw.highlights)
       ? raw.highlights
       : DEFAULT_SITE_DATA.highlights,
-    projects: Array.isArray(raw.projects)
-      ? raw.projects
-      : DEFAULT_SITE_DATA.projects,
+    projects: resolvedProjects,
     services: Array.isArray(raw.services)
       ? raw.services
       : DEFAULT_SITE_DATA.services,

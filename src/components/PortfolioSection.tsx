@@ -10,19 +10,27 @@ import { ResilientImage } from './ResilientImage';
 
 interface PortfolioSectionProps {
   projects: PortfolioProject[];
+  behanceUrl?: string;
   onSelectProject: (project: PortfolioProject) => void;
 }
 
 export function PortfolioSection({
   projects,
+  behanceUrl,
   onSelectProject,
 }: PortfolioSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<'All' | ProjectCategory>('All');
+  const [showAll, setShowAll] = useState(false);
 
   const filteredProjects =
     selectedCategory === 'All'
       ? projects
       : projects.filter((p) => p.category === selectedCategory);
+
+  const visibleProjects =
+    showAll || selectedCategory !== 'All'
+      ? filteredProjects
+      : filteredProjects.slice(0, 8);
 
   return (
     <section
@@ -44,14 +52,31 @@ export function PortfolioSection({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('All')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-accent)] hover:underline underline-offset-4 self-start lg:self-auto py-2 transition-colors"
-            >
-              <span>View All Projects ({projects.length})</span>
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+            <div className="flex flex-wrap items-center gap-5 self-start lg:self-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('All');
+                  setShowAll(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-accent)] hover:underline underline-offset-4 py-2 transition-colors"
+              >
+                <span>View All Projects ({projects.length})</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              {behanceUrl && (
+                <a
+                  href={behanceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--brand-primary)] dark:text-white bg-white dark:bg-[#0B1933] border border-slate-200 dark:border-slate-700 hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)] rounded-md transition-colors"
+                >
+                  <span>Full Behance Portfolio</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
+              )}
+            </div>
           </div>
 
           {/* Clean Underline Filter Bar */}
@@ -98,7 +123,7 @@ export function PortfolioSection({
 
         {/* Crisp 4-Column Desktop Showcase Grid with Gentle Stagger */}
         <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {filteredProjects.map((project, idx) => (
+          {visibleProjects.map((project, idx) => (
             <StaggerItem key={project.id} index={idx} className="flex">
               <article
                 style={{ borderRadius: 'var(--radius-card)' }}
@@ -124,7 +149,9 @@ export function PortfolioSection({
                         <span className="truncate text-[var(--brand-accent)] dark:text-blue-400 font-sans font-semibold">
                           {project.category}
                         </span>
-                        <span className="tabular-nums shrink-0">0{idx + 1}</span>
+                        <span className="tabular-nums shrink-0">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
                       </div>
                       <h3 className="mt-2 text-base font-bold tracking-tight text-[var(--brand-primary)] dark:text-white group-hover:text-[var(--brand-accent)] dark:group-hover:text-blue-400 transition-colors leading-snug">
                         {project.title}
@@ -147,6 +174,20 @@ export function PortfolioSection({
             </StaggerItem>
           ))}
         </div>
+
+        {selectedCategory === 'All' && filteredProjects.length > 8 && (
+          <div className="mt-10 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setShowAll((prev) => !prev)}
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 min-h-[42px] text-xs font-semibold text-[var(--brand-primary)] dark:text-white bg-white dark:bg-[#0B1933] border border-slate-200 dark:border-slate-700 hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)] rounded-md transition-colors"
+            >
+              {showAll
+                ? 'Show Featured 8 Works'
+                : `Show All ${filteredProjects.length} Works`}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );
