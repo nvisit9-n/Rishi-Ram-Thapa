@@ -10,6 +10,7 @@ interface HeroSectionProps {
   heroBadge: string;
   heroIntro: string;
   portraitDataUrl: string | null;
+  isPortraitLoading?: boolean;
   socials: SocialLinks;
   headingScale: HeadingScaleOption;
   isOwner: boolean;
@@ -22,6 +23,7 @@ export function HeroSection({
   heroBadge,
   heroIntro,
   portraitDataUrl,
+  isPortraitLoading = false,
   socials,
   headingScale,
   isOwner,
@@ -52,13 +54,13 @@ export function HeroSection({
       className="max-w-7xl mx-auto px-5 sm:px-8 pt-14 pb-12 lg:pt-20 lg:pb-16"
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-12 lg:gap-16">
-        {/* Left Column: Crisp, Fast Corporate Entrance (~0.8s settle) */}
+        {/* Left Column: Immediate Crisp Entrance */}
         <div className="lg:col-span-7 flex flex-col justify-between py-2">
           <div className="space-y-6">
             <motion.div
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.36, delay: 0.04, ease: CORPORATE_EASE }}
+              transition={{ duration: 0.28, ease: CORPORATE_EASE }}
               className="flex items-center gap-3 text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400"
             >
               <span className="w-6 h-px bg-[var(--brand-accent)]" aria-hidden="true" />
@@ -69,26 +71,26 @@ export function HeroSection({
               className={`${headlineClass} font-extrabold leading-[1.06] text-[var(--brand-primary)] dark:text-white`}
             >
               <motion.span
-                initial={{ opacity: 0, y: 14 }}
+                initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.42, delay: 0.1, ease: CORPORATE_EASE }}
+                transition={{ duration: 0.32, delay: 0.04, ease: CORPORATE_EASE }}
                 className="block"
               >
                 Designing Ideas.
               </motion.span>
               <span className="block">
                 <motion.span
-                  initial={{ opacity: 0, y: 12 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.42, delay: 0.16, ease: CORPORATE_EASE }}
+                  transition={{ duration: 0.32, delay: 0.08, ease: CORPORATE_EASE }}
                   className="inline-block text-[var(--brand-accent)]"
                 >
                   Learning
                 </motion.span>{' '}
                 <motion.span
-                  initial={{ opacity: 0, y: 12 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.42, delay: 0.22, ease: CORPORATE_EASE }}
+                  transition={{ duration: 0.32, delay: 0.12, ease: CORPORATE_EASE }}
                   className="inline-block"
                 >
                   Every Day.
@@ -97,9 +99,9 @@ export function HeroSection({
             </h1>
 
             <motion.p
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: 0.26, ease: CORPORATE_EASE }}
+              transition={{ duration: 0.32, delay: 0.14, ease: CORPORATE_EASE }}
               className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl"
             >
               {heroIntro}
@@ -108,9 +110,9 @@ export function HeroSection({
             <div className="flex flex-wrap items-center gap-3.5 pt-2">
               <motion.a
                 href="#portfolio"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.36, delay: 0.32, ease: CORPORATE_EASE }}
+                transition={{ duration: 0.28, delay: 0.18, ease: CORPORATE_EASE }}
                 className="inline-flex items-center justify-center gap-2.5 px-6 py-3 min-h-[44px] text-sm font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 hover:-translate-y-0.5 active:translate-y-0 rounded-md transition-all duration-200 whitespace-nowrap shrink-0"
               >
                 <span>Explore My Work</span>
@@ -119,9 +121,9 @@ export function HeroSection({
 
               <motion.a
                 href="#about"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.36, delay: 0.37, ease: CORPORATE_EASE }}
+                transition={{ duration: 0.28, delay: 0.22, ease: CORPORATE_EASE }}
                 className="inline-flex items-center justify-center px-6 py-3 min-h-[44px] text-sm font-semibold text-[var(--brand-primary)] dark:text-slate-100 bg-white dark:bg-[#0B1933] border border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 hover:-translate-y-0.5 active:translate-y-0 rounded-md transition-all duration-200 whitespace-nowrap shrink-0"
               >
                 About Me
@@ -130,9 +132,9 @@ export function HeroSection({
           </div>
 
           <motion.div
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.38, delay: 0.42, ease: CORPORATE_EASE }}
+            transition={{ duration: 0.3, delay: 0.24, ease: CORPORATE_EASE }}
             className="mt-10 pt-6 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4"
           >
             <SocialIcons
@@ -146,13 +148,8 @@ export function HeroSection({
           </motion.div>
         </div>
 
-        {/* Right Column: Animated Profile Portrait + Architectural Orbit & Signature Draw */}
-        <motion.div
-          initial={{ opacity: 0, y: 14, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.48, delay: 0.08, ease: CORPORATE_EASE }}
-          className="lg:col-span-5"
-        >
+        {/* Right Column: Instant Profile Frame + Single Smooth First-View Portrait Reveal */}
+        <div className="lg:col-span-5">
           <div
             style={{ borderRadius: 'var(--radius-card)' }}
             className="relative h-full min-h-[380px] lg:min-h-[460px] bg-[var(--surface-soft)] dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 overflow-hidden p-7 sm:p-9 flex flex-col justify-between group"
@@ -248,13 +245,13 @@ export function HeroSection({
             {/* Central Portrait Mat (animates once on first view, calm afterwards) */}
             <div className="relative z-10 my-auto flex items-center justify-center py-4">
               <div className="relative flex items-center justify-center">
-                {/* Architectural orbit ring — one-time initial settle */}
+                {/* Architectural orbit ring — fast one-time initial settle */}
                 <motion.svg
                   aria-hidden="true"
                   viewBox="0 0 280 280"
-                  initial={{ opacity: 0, scale: 0.88, rotate: -24 }}
+                  initial={{ opacity: 0, scale: 0.92, rotate: -16 }}
                   animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                  transition={{ duration: 0.7, delay: 0.16, ease: CORPORATE_EASE }}
+                  transition={{ duration: 0.45, ease: CORPORATE_EASE }}
                   className="absolute w-60 h-60 sm:w-[272px] sm:h-[272px] pointer-events-none text-[var(--brand-accent)]"
                 >
                   <circle
@@ -277,11 +274,11 @@ export function HeroSection({
                       type="button"
                       onClick={onOpenPortraitEditor}
                       title="Click to zoom, crop, or change photo"
-                      initial={{ opacity: 0, scale: 0.86, y: 12 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      initial={{ opacity: 0, scale: 0.92 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       whileHover={{ scale: 1.025 }}
                       whileTap={{ scale: 0.99 }}
-                      transition={{ duration: 0.55, delay: 0.14, ease: CORPORATE_EASE }}
+                      transition={{ duration: 0.36, ease: CORPORATE_EASE }}
                       className="w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-[5px] border-white dark:border-[#060E1F] shadow-md bg-white cursor-pointer hover:border-[var(--brand-accent)] transition-colors"
                     >
                       <img
@@ -289,20 +286,22 @@ export function HeroSection({
                         src={portraitDataUrl}
                         alt={`${name} portrait`}
                         loading="eager"
-                        decoding="async"
+                        decoding="sync"
                         fetchPriority="high"
                         onLoad={() => setLoadedPortraitSrc(portraitDataUrl)}
-                        className={`w-full h-full object-cover transition-opacity duration-300 ease-out ${
-                          isPortraitLoaded ? 'opacity-100' : 'opacity-0'
+                        className={`w-full h-full object-cover ${
+                          portraitDataUrl.startsWith('data:') || isPortraitLoaded
+                            ? 'opacity-100'
+                            : 'opacity-0 transition-opacity duration-200'
                         }`}
                       />
                     </motion.button>
                   ) : (
                     <motion.div
-                      initial={{ opacity: 0, scale: 0.86, y: 12 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      initial={{ opacity: 0, scale: 0.92 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       whileHover={{ scale: 1.025 }}
-                      transition={{ duration: 0.55, delay: 0.14, ease: CORPORATE_EASE }}
+                      transition={{ duration: 0.36, ease: CORPORATE_EASE }}
                       className="w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-[5px] border-white dark:border-[#060E1F] shadow-md bg-white"
                     >
                       <img
@@ -310,24 +309,31 @@ export function HeroSection({
                         src={portraitDataUrl}
                         alt={`${name} portrait`}
                         loading="eager"
-                        decoding="async"
+                        decoding="sync"
                         fetchPriority="high"
                         onLoad={() => setLoadedPortraitSrc(portraitDataUrl)}
-                        className={`w-full h-full object-cover transition-opacity duration-300 ease-out ${
-                          isPortraitLoaded ? 'opacity-100' : 'opacity-0'
+                        className={`w-full h-full object-cover ${
+                          portraitDataUrl.startsWith('data:') || isPortraitLoaded
+                            ? 'opacity-100'
+                            : 'opacity-0 transition-opacity duration-200'
                         }`}
                       />
                     </motion.div>
                   )
+                ) : isPortraitLoading ? (
+                  <div
+                    aria-label="Loading profile portrait"
+                    className="w-52 h-52 sm:w-60 sm:h-60 rounded-full border-[5px] border-white dark:border-[#060E1F] shadow-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse"
+                  />
                 ) : isOwner ? (
                   <motion.button
                     type="button"
                     onClick={onOpenPortraitEditor}
-                    initial={{ opacity: 0, scale: 0.86, y: 12 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    initial={{ opacity: 0, scale: 0.92 }}
+                    animate={{ opacity: 1, scale: 1 }}
                     whileHover={{ scale: 1.025 }}
                     whileTap={{ scale: 0.99 }}
-                    transition={{ duration: 0.55, delay: 0.14, ease: CORPORATE_EASE }}
+                    transition={{ duration: 0.36, ease: CORPORATE_EASE }}
                     className="w-52 h-52 sm:w-60 sm:h-60 rounded-full border border-slate-300/80 dark:border-slate-700 bg-white/95 dark:bg-[#060E1F]/95 shadow-sm flex flex-col items-center justify-center text-center p-6 hover:border-[var(--brand-accent)] transition-colors duration-200 cursor-pointer"
                   >
                     <div className="w-12 h-12 rounded-full bg-[var(--brand-accent)]/10 text-[var(--brand-accent)] flex items-center justify-center mb-3">
@@ -342,10 +348,10 @@ export function HeroSection({
                   </motion.button>
                 ) : (
                   <motion.div
-                    initial={{ opacity: 0, scale: 0.86, y: 12 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    initial={{ opacity: 0, scale: 0.92 }}
+                    animate={{ opacity: 1, scale: 1 }}
                     whileHover={{ scale: 1.025 }}
-                    transition={{ duration: 0.55, delay: 0.14, ease: CORPORATE_EASE }}
+                    transition={{ duration: 0.36, ease: CORPORATE_EASE }}
                     className="w-52 h-52 sm:w-60 sm:h-60 rounded-full border border-slate-300/80 dark:border-slate-700 bg-white/95 dark:bg-[#060E1F]/95 shadow-sm flex flex-col items-center justify-center text-center p-6"
                   >
                     <div className="w-12 h-12 rounded-full bg-[var(--brand-accent)]/10 text-[var(--brand-accent)] flex items-center justify-center mb-3">
@@ -384,7 +390,7 @@ export function HeroSection({
                     strokeLinejoin="round"
                     initial={{ pathLength: 0, opacity: 0 }}
                     animate={{ pathLength: 1, opacity: 1 }}
-                    transition={{ duration: 0.55, delay: 0.36, ease: CORPORATE_EASE }}
+                    transition={{ duration: 0.45, delay: 0.12, ease: CORPORATE_EASE }}
                   />
                   <motion.path
                     d="M14 38 Q 112 33 204 37"
@@ -395,7 +401,7 @@ export function HeroSection({
                     strokeOpacity="0.85"
                     initial={{ pathLength: 0, opacity: 0 }}
                     animate={{ pathLength: 1, opacity: 0.85 }}
-                    transition={{ duration: 0.32, delay: 0.65, ease: CORPORATE_EASE }}
+                    transition={{ duration: 0.25, delay: 0.35, ease: CORPORATE_EASE }}
                   />
                 </svg>
                 <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 -mt-0.5">
@@ -404,7 +410,7 @@ export function HeroSection({
               </div>
             </div>
           </div>
-        </motion.div>
+        </div>
       </div>
     </section>
   );

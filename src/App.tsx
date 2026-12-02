@@ -19,8 +19,10 @@ import {
 import {
   PORTFOLIO_SITE_COLLECTION,
   PORTFOLIO_SITE_DOC_ID,
+  applyCachedMediaRefs,
   hydrateSiteDataMedia,
   normalizeSiteData,
+  resolvePortraitOnly,
   saveSiteDataToFirestore,
 } from './services/portfolioSync';
 import { CORPORATE_EASE } from './components/MotionPrimitives';
@@ -87,7 +89,17 @@ function savePublicCache(data: PortfolioSiteData): void {
   try {
     localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(data));
   } catch {
-    // Ignore storage quota errors if media data exceeds browser localStorage limit
+    // If CV or Resource Vault files exceed localStorage 5MB quota, persist trimmed copy keeping portrait & text instant
+    try {
+      const trimmed: PortfolioSiteData = {
+        ...data,
+        cvDataUrl: null,
+        uploadedFiles: data.uploadedFiles.map((f) => ({ ...f, dataUrl: '' })),
+      };
+      localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota errors
+    }
   }
 }
 
@@ -111,6 +123,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [ownerAuthOpen, setOwnerAuthOpen] = useState<boolean>(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [isPortraitLoading, setIsPortraitLoading] = useState<boolean>(false);
 
   const mediaCacheRef = useRef<Map<string, string>>(new Map());
   const cloudDocExistsRef = useRef<boolean | null>(null);
@@ -176,14 +189,43 @@ export default function App() {
         if (snapshot.exists()) {
           cloudDocExistsRef.current = true;
           const normalized = normalizeSiteData(snapshot.data() as Partial<PortfolioSiteData>);
+          const hasUnresolvedPortrait = Boolean(
+            normalized.portraitDataUrl?.startsWith('media://')
+          );
+
+          // Apply text/theme/cached media immediately without blocking on background PDFs or articles
+          setSiteData((prev) => {
+            const immediate = applyCachedMediaRefs(normalized, mediaCacheRef.current, prev.portraitDataUrl);
+            if (hasUnresolvedPortrait && !immediate.portraitDataUrl) {
+              setIsPortraitLoading(true);
+            }
+            return immediate;
+          });
+
+          // Priority 1: Resolve Hero portrait first (1 small doc) so profile appears immediately
+          void resolvePortraitOnly(normalized.portraitDataUrl, mediaCacheRef.current)
+            .then((resolvedPortrait) => {
+              setIsPortraitLoading(false);
+              setSiteData((prev) => {
+                const updated = { ...prev, portraitDataUrl: resolvedPortrait };
+                savePublicCache(updated);
+                return updated;
+              });
+            })
+            .catch(() => {
+              setIsPortraitLoading(false);
+            });
+
+          // Priority 2: Hydrate remaining media (projects, initiative, articles, CV, files) in background
           void hydrateSiteDataMedia(normalized, mediaCacheRef.current)
             .then((hydrated) => {
+              setIsPortraitLoading(false);
               setSiteData(hydrated);
               savePublicCache(hydrated);
             })
             .catch((err) => {
+              setIsPortraitLoading(false);
               console.error('Failed to resolve media references:', err);
-              setSiteData(normalized);
             });
         } else {
           cloudDocExistsRef.current = false;
@@ -415,16 +457,17 @@ export default function App() {
             ) : (
               <motion.div
                 key="home-page"
-                initial={{ opacity: 0 }}
+                initial={false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.22, ease: CORPORATE_EASE }}
+                transition={{ duration: 0.18, ease: CORPORATE_EASE }}
               >
                 <HeroSection
                   name={siteData.name}
                   heroBadge={siteData.heroBadge}
                   heroIntro={siteData.heroIntro}
                   portraitDataUrl={siteData.portraitDataUrl}
+                  isPortraitLoading={isPortraitLoading}
                   socials={siteData.socials}
                   headingScale={siteData.theme.headingScale}
                   isOwner={isOwner}

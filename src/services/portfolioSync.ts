@@ -189,6 +189,56 @@ async function resolveMediaRef(
   }
 }
 
+export async function resolvePortraitOnly(
+  portraitRef: string | null,
+  mediaCache: Map<string, string>
+): Promise<string | null> {
+  return resolveMediaRef(portraitRef, mediaCache);
+}
+
+export function applyCachedMediaRefs(
+  siteData: PortfolioSiteData,
+  mediaCache: Map<string, string>,
+  fallbackPortrait: string | null = null
+): PortfolioSiteData {
+  const fromCache = (val: string | null): string | null => {
+    if (!val) return null;
+    if (!val.startsWith(MEDIA_PREFIX)) return val;
+    return mediaCache.get(val.slice(MEDIA_PREFIX.length)) || null;
+  };
+  const strFromCache = (val: string): string => fromCache(val) || '';
+
+  return {
+    ...siteData,
+    portraitDataUrl: fromCache(siteData.portraitDataUrl) ?? fallbackPortrait,
+    cvDataUrl: fromCache(siteData.cvDataUrl),
+    initiative: {
+      ...siteData.initiative,
+      imageUrl: strFromCache(siteData.initiative.imageUrl),
+    },
+    projects: siteData.projects.map((p) => ({
+      ...p,
+      imageUrl: strFromCache(p.imageUrl),
+    })),
+    articles: siteData.articles.map((a) => ({
+      ...a,
+      imageUrl: strFromCache(a.imageUrl),
+    })),
+    customPages: siteData.customPages.map((page) => ({
+      ...page,
+      bannerImage: strFromCache(page.bannerImage),
+      blocks: page.blocks.map((blk) => ({
+        ...blk,
+        imageUrl: strFromCache(blk.imageUrl),
+      })),
+    })),
+    uploadedFiles: siteData.uploadedFiles.map((f) => ({
+      ...f,
+      dataUrl: strFromCache(f.dataUrl),
+    })),
+  };
+}
+
 export async function hydrateSiteDataMedia(
   siteData: PortfolioSiteData,
   mediaCache: Map<string, string>
