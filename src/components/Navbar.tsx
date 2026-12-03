@@ -31,25 +31,42 @@ export function Navbar({
   customPages,
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [learningOpen, setLearningOpen] = useState(false);
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const [pinnedOpen, setPinnedOpen] = useState(false);
+  const learningOpen = hoverOpen || pinnedOpen;
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const location = useLocation();
+
+  const closeLearning = () => {
+    setHoverOpen(false);
+    setPinnedOpen(false);
+  };
 
   const navCustomPages = customPages.filter((p) => p.showInNav);
 
   useEffect(() => {
     setMobileMenuOpen(false);
-    setLearningOpen(false);
+    closeLearning();
   }, [location.pathname]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setLearningOpen(false);
+        closeLearning();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeLearning();
+        setMobileMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const isLearningActive = [
@@ -109,8 +126,8 @@ export function Navbar({
           <div
             ref={dropdownRef}
             className="relative"
-            onMouseEnter={() => setLearningOpen(true)}
-            onMouseLeave={() => setLearningOpen(false)}
+            onMouseEnter={() => setHoverOpen(true)}
+            onMouseLeave={() => setHoverOpen(false)}
           >
             <div className="inline-flex items-center gap-1">
               <NavLink
@@ -121,7 +138,13 @@ export function Navbar({
               </NavLink>
               <button
                 type="button"
-                onClick={() => setLearningOpen((prev) => !prev)}
+                onClick={() => {
+                  if (pinnedOpen) {
+                    closeLearning();
+                  } else {
+                    setPinnedOpen(true);
+                  }
+                }}
                 aria-expanded={learningOpen}
                 aria-haspopup="true"
                 aria-label="Toggle Learning submenu"
@@ -143,7 +166,7 @@ export function Navbar({
                     <Link
                       key={item.to}
                       to={item.to}
-                      onClick={() => setLearningOpen(false)}
+                      onClick={closeLearning}
                       className={`block px-3 py-2.5 rounded-md transition-colors ${
                         location.pathname === item.to
                           ? 'bg-[var(--surface-soft)] dark:bg-[#102747] text-[var(--brand-accent)]'

@@ -1,8 +1,18 @@
 import { StudyResource } from '../data/knowledgeDefaults';
+import { getSafeExternalUrl } from './url';
 
 export interface ResourceDownloadResult {
   ok: boolean;
   message?: string;
+}
+
+function getSafeDownloadHref(ref: string): string {
+  const trimmed = ref.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('data:application/pdf;') || lower.startsWith('data:image/')) {
+    return trimmed;
+  }
+  return getSafeExternalUrl(trimmed);
 }
 
 export function triggerStudyResourceDownload(item: StudyResource): ResourceDownloadResult {
@@ -15,8 +25,15 @@ export function triggerStudyResourceDownload(item: StudyResource): ResourceDownl
     }
 
     if (item.mediaRef) {
+      const safeHref = getSafeDownloadHref(item.mediaRef);
+      if (!safeHref) {
+        return {
+          ok: false,
+          message: 'This resource link has an unsupported format.',
+        };
+      }
       const link = document.createElement('a');
-      link.href = item.mediaRef;
+      link.href = safeHref;
       link.download = item.fileName || `${item.title}.pdf`;
       link.rel = 'noopener noreferrer';
       document.body.appendChild(link);

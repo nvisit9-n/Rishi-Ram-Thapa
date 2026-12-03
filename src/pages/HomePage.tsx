@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react';
 import { CmsArticle } from '../data/knowledgeDefaults';
 import { PortfolioProject, PortfolioSiteData } from '../data/siteData';
 import { usePageSeo } from '../utils/seo';
+import { getSafeExternalUrl } from '../utils/url';
 import { SectionReveal, StaggerItem } from '../components/MotionPrimitives';
 import { ResilientImage } from '../components/ResilientImage';
 import { SocialIcons } from '../components/SocialIcons';
@@ -590,9 +591,9 @@ export function HomePage({
                         <ArrowRight className="w-4 h-4" aria-hidden="true" />
                       </Link>
 
-                      {initiative.platformUrl ? (
+                      {getSafeExternalUrl(initiative.platformUrl) ? (
                         <a
-                          href={initiative.platformUrl}
+                          href={getSafeExternalUrl(initiative.platformUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-white border border-white/25 hover:bg-white/10 rounded-md transition-colors whitespace-nowrap"

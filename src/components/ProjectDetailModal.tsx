@@ -13,6 +13,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { PortfolioProject } from '../data/siteData';
+import { getSafeExternalUrl } from '../utils/url';
 import { ResilientImage } from './ResilientImage';
 
 interface ProjectDetailModalProps {
@@ -487,21 +488,25 @@ export function ProjectDetailModal({
               )}
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {project.externalUrl && (
-                  <a
-                    href={project.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold text-[#0B1933] dark:text-slate-100 border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)] rounded-lg transition-colors"
-                  >
-                    <span>
-                      {project.externalUrl.toLowerCase().includes('behance.net')
-                        ? 'View on Behance'
-                        : 'Open Project Link'}
-                    </span>
-                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </a>
-                )}
+                {(() => {
+                  const safeProjectUrl = getSafeExternalUrl(project.externalUrl);
+                  if (!safeProjectUrl) return null;
+                  return (
+                    <a
+                      href={safeProjectUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold text-[#0B1933] dark:text-slate-100 border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)] rounded-lg transition-colors"
+                    >
+                      <span>
+                        {safeProjectUrl.toLowerCase().includes('behance.net')
+                          ? 'View on Behance'
+                          : 'Open Project Link'}
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
+                  );
+                })()}
 
                 <Link
                   to="/contact"

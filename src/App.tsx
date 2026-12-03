@@ -79,6 +79,7 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import type { EditorTab } from './components/ContentStudioModal';
 import type { CropShape } from './components/ImageEditorModal';
+import { usePageSeo } from './utils/seo';
 
 const ContentStudioModal = lazy(() =>
   import('./components/ContentStudioModal').then((m) => ({ default: m.ContentStudioModal }))
@@ -191,6 +192,25 @@ function CustomPageRoute({
   const navigate = useNavigate();
   const page = siteData.customPages.find((p) => p.id === pageId);
 
+  usePageSeo(
+    page
+      ? {
+          title: `${page.title} | Rishi Ram Thapa`,
+          description: page.subtitle || `${page.title} — ${siteData.name}`,
+          path: `/page/${page.id}`,
+          breadcrumbs: [
+            { name: 'Home', path: '/' },
+            { name: page.navLabel || page.title, path: `/page/${page.id}` },
+          ],
+        }
+      : {
+          title: 'Page Not Found | Rishi Ram Thapa',
+          description: 'The requested page does not exist or may have been moved.',
+          path: `/page/${pageId || ''}`,
+          noIndex: true,
+        }
+  );
+
   if (!page) {
     return (
       <div className="max-w-3xl mx-auto px-5 sm:px-8 py-24 text-center space-y-4">
@@ -226,6 +246,15 @@ function CustomPageRoute({
 }
 
 function NotFoundView() {
+  const location = useLocation();
+  usePageSeo({
+    title: '404 — Page Not Found | Rishi Ram Thapa',
+    description:
+      'The requested page could not be found. Browse portfolio projects, Loksewa notes, or banking insights.',
+    path: location.pathname || '/404',
+    noIndex: true,
+  });
+
   return (
     <div className="max-w-3xl mx-auto px-5 sm:px-8 py-24 text-center space-y-5">
       <div className="text-xs font-mono text-[var(--brand-accent)]">404 · Not Found</div>

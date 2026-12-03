@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ExternalLink, Images, Layers, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { PortfolioProject } from '../data/siteData';
 import { usePageSeo } from '../utils/seo';
+import { getSafeExternalUrl } from '../utils/url';
 import { ResilientImage } from '../components/ResilientImage';
 import { StaggerItem } from '../components/MotionPrimitives';
 
@@ -105,9 +106,9 @@ export function PortfolioPage({
                 <span>Manage Works in Admin</span>
               </button>
             )}
-            {behanceUrl && (
+            {getSafeExternalUrl(behanceUrl) && (
               <a
-                href={behanceUrl}
+                href={getSafeExternalUrl(behanceUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-[var(--brand-primary)] dark:text-white bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-accent)] rounded-md transition-colors whitespace-nowrap"

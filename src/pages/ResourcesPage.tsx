@@ -19,6 +19,7 @@ import {
 import { RESOURCE_CATEGORIES, StudyResource } from '../data/knowledgeDefaults';
 import { UploadedFileItem } from '../data/siteData';
 import { usePageSeo } from '../utils/seo';
+import { getSafeExternalUrl } from '../utils/url';
 import {
   getResourcePreviewKind,
   triggerStudyResourceDownload,
@@ -558,9 +559,9 @@ export function ResourcesPage({
               </button>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {previewKind === 'external' && previewResource.mediaRef && (
+                {previewKind === 'external' && getSafeExternalUrl(previewResource.mediaRef) && (
                   <a
-                    href={previewResource.mediaRef}
+                    href={getSafeExternalUrl(previewResource.mediaRef)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-semibold text-[var(--brand-primary)] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 rounded-md hover:border-[var(--brand-accent)]"

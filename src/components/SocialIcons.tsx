@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Github, Linkedin, Mail, Youtube } from 'lucide-react';
 import { SocialLinks } from '../data/siteData';
+import { getSafeExternalUrl } from '../utils/url';
 
 interface SocialIconsProps {
   socials: SocialLinks;
@@ -25,20 +26,11 @@ export function SocialIcons({
       ? 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-dashed border-white/30 text-slate-200 hover:text-white hover:border-white/70 hover:-translate-y-0.5 transition-all duration-200'
       : 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 text-[#475569] dark:text-slate-300 hover:text-[var(--brand-accent)] hover:border-[var(--brand-accent)] hover:-translate-y-0.5 transition-all duration-200';
 
-  const normalizeExternalHref = (rawUrl: string): string => {
-    const trimmed = rawUrl.trim();
-    if (!trimmed) return '';
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      return trimmed;
-    }
-    return `https://${trimmed}`;
-  };
-
   const items = [
     {
       key: 'behance',
       label: 'Behance Portfolio',
-      href: normalizeExternalHref(socials.behance),
+      href: getSafeExternalUrl(socials.behance),
       icon: (
         <span className="text-[13.5px] font-black tracking-tight leading-none" aria-hidden="true">
           Bē
@@ -48,19 +40,19 @@ export function SocialIcons({
     {
       key: 'youtube',
       label: 'YouTube Channel',
-      href: normalizeExternalHref(socials.youtube),
+      href: getSafeExternalUrl(socials.youtube),
       icon: <Youtube className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" />,
     },
     {
       key: 'linkedin',
       label: 'LinkedIn Profile',
-      href: normalizeExternalHref(socials.linkedin),
+      href: getSafeExternalUrl(socials.linkedin),
       icon: <Linkedin className="w-[17px] h-[17px]" strokeWidth={2} aria-hidden="true" />,
     },
     {
       key: 'github',
       label: 'GitHub Profile',
-      href: normalizeExternalHref(socials.github),
+      href: getSafeExternalUrl(socials.github),
       icon: <Github className="w-[17px] h-[17px]" strokeWidth={2} aria-hidden="true" />,
     },
   ];

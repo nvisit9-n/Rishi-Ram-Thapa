@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { NRB_CATEGORIES, NrbNote, StudyResource } from '../data/knowledgeDefaults';
 import { usePageSeo } from '../utils/seo';
+import { getSafeExternalUrl } from '../utils/url';
 import { triggerStudyResourceDownload } from '../utils/resourceDownload';
 import { EditorialProse } from '../components/EditorialProse';
 import { PageBreadcrumbs } from '../components/PageBreadcrumbs';
@@ -433,18 +434,22 @@ export function NrbBankingPage({
                       Official Sources &amp; External Legal References
                     </div>
                     <div className="space-y-2">
-                      {activeNote.officialSources.map((src, idx) => (
-                        <a
-                          key={idx}
-                          href={src.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-2 text-xs font-medium text-[var(--brand-accent)] hover:underline"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>{src.label}</span>
-                        </a>
-                      ))}
+                      {activeNote.officialSources.map((src, idx) => {
+                        const safeHref = getSafeExternalUrl(src.url);
+                        if (!safeHref) return null;
+                        return (
+                          <a
+                            key={idx}
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-2 text-xs font-medium text-[var(--brand-accent)] hover:underline"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{src.label}</span>
+                          </a>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

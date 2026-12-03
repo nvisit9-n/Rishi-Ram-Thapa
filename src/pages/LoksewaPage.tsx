@@ -21,6 +21,7 @@ import {
   StudyResource,
 } from '../data/knowledgeDefaults';
 import { usePageSeo } from '../utils/seo';
+import { getSafeExternalUrl } from '../utils/url';
 import { triggerStudyResourceDownload } from '../utils/resourceDownload';
 import { EditorialProse } from '../components/EditorialProse';
 import { PageBreadcrumbs } from '../components/PageBreadcrumbs';
@@ -477,18 +478,22 @@ export function LoksewaPage({
                       References &amp; Legal Sources
                     </div>
                     <div className="flex flex-wrap gap-4 text-xs">
-                      {activeNote.references.map((ref, idx) => (
-                        <a
-                          key={idx}
-                          href={ref.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-[var(--brand-accent)] hover:underline font-medium"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>{ref.label}</span>
-                        </a>
-                      ))}
+                      {activeNote.references.map((ref, idx) => {
+                        const safeHref = getSafeExternalUrl(ref.url);
+                        if (!safeHref) return null;
+                        return (
+                          <a
+                            key={idx}
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-[var(--brand-accent)] hover:underline font-medium"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{ref.label}</span>
+                          </a>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
