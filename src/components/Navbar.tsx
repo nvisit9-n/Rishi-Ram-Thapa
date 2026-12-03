@@ -81,14 +81,14 @@ export function Navbar({
       transition={{ duration: 0.35, ease: CORPORATE_EASE }}
       className="sticky top-0 z-40 bg-white/95 dark:bg-[#071021]/95 backdrop-blur-md border-b border-[#E8EDF4] dark:border-slate-800/80 transition-colors"
     >
-      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 sm:gap-6 lg:gap-8">
         {/* Zone 1: RT Monogram & Brand Name */}
         <Link
           to="/"
-          className="inline-flex items-center gap-3 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-[var(--brand-accent)] focus-visible:outline-offset-4 rounded-sm"
+          className="inline-flex items-center gap-2.5 sm:gap-3 min-w-0 whitespace-nowrap group focus-visible:outline-2 focus-visible:outline-[var(--brand-accent)] focus-visible:outline-offset-4 rounded-sm"
         >
-          <BrandMonogram size="sm" className="group-hover:scale-105" />
-          <span className="text-sm sm:text-base font-bold tracking-tight text-[var(--brand-primary)] dark:text-white">
+          <BrandMonogram size="sm" className="group-hover:scale-105 shrink-0" />
+          <span className="text-sm sm:text-base font-bold tracking-tight text-[var(--brand-primary)] dark:text-white truncate">
             {name}
           </span>
         </Link>

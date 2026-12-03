@@ -8,8 +8,8 @@
   --ink-charcoal: #17243A;
   --text-muted: #64748B;
   --border-subtle: #E8EDF4;
-  --font-display-active: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-body-active: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display-active: "Manrope", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-body-active: "Plus Jakarta Sans", "Noto Sans Devanagari", "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --body-font-size: 16px;
   --body-line-height: 1.65;
   --heading-tracking: -0.025em;

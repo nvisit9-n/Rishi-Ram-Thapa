@@ -1,4 +1,5 @@
-import { Mail, Youtube, Linkedin, Github } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Github, Linkedin, Mail, Youtube } from 'lucide-react';
 import { SocialLinks } from '../data/siteData';
 
 interface SocialIconsProps {
@@ -14,89 +15,112 @@ export function SocialIcons({
   isOwner = false,
   onConfigureSocials,
 }: SocialIconsProps) {
-  const baseBtnClass =
+  const activeBtnClass =
     variant === 'dark'
-      ? 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-white/15 text-slate-200 hover:text-white hover:border-white/40 hover:bg-white/10 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-white'
-      : 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#E8EDF4] dark:border-slate-800 bg-white dark:bg-[#0B1933] text-[var(--brand-primary)] dark:text-slate-200 hover:text-[var(--brand-accent)] dark:hover:text-blue-400 hover:border-[var(--brand-accent)]/50 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-[var(--brand-accent)]';
+      ? 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-white/35 bg-white/10 text-white shadow-xs hover:bg-[var(--brand-accent)] hover:border-[var(--brand-accent)] hover:text-white hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-white'
+      : 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#CBD5E1] dark:border-slate-600 bg-white dark:bg-[#102344] text-[#102747] dark:text-white shadow-[0_1px_2px_rgba(16,39,71,0.06)] hover:bg-[var(--brand-accent)] hover:text-white hover:border-[var(--brand-accent)] dark:hover:bg-[var(--brand-accent)] dark:hover:border-[var(--brand-accent)] hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-[var(--brand-accent)]';
 
-  const inertIconClass =
+  const ownerSetupClass =
     variant === 'dark'
-      ? 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-white/10 text-slate-400/50 cursor-default'
-      : 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#E8EDF4]/70 dark:border-slate-800/70 bg-white/60 dark:bg-[#0B1933]/60 text-slate-400/70 dark:text-slate-500/60 cursor-default';
+      ? 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-dashed border-white/30 text-slate-200 hover:text-white hover:border-white/70 hover:-translate-y-0.5 transition-all duration-200'
+      : 'inline-flex items-center justify-center w-10 h-10 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 text-[#475569] dark:text-slate-300 hover:text-[var(--brand-accent)] hover:border-[var(--brand-accent)] hover:-translate-y-0.5 transition-all duration-200';
+
+  const normalizeExternalHref = (rawUrl: string): string => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return `https://${trimmed}`;
+  };
 
   const items = [
     {
       key: 'behance',
-      label: 'Behance',
-      href: socials.behance,
+      label: 'Behance Portfolio',
+      href: normalizeExternalHref(socials.behance),
       icon: (
-        <span className="text-xs font-extrabold tracking-tight" aria-hidden="true">
+        <span className="text-[13.5px] font-black tracking-tight leading-none" aria-hidden="true">
           Bē
         </span>
       ),
     },
     {
       key: 'youtube',
-      label: 'YouTube',
-      href: socials.youtube,
-      icon: <Youtube className="w-4 h-4" aria-hidden="true" />,
+      label: 'YouTube Channel',
+      href: normalizeExternalHref(socials.youtube),
+      icon: <Youtube className="w-[18px] h-[18px]" strokeWidth={2} aria-hidden="true" />,
     },
     {
       key: 'linkedin',
-      label: 'LinkedIn',
-      href: socials.linkedin,
-      icon: <Linkedin className="w-4 h-4" aria-hidden="true" />,
+      label: 'LinkedIn Profile',
+      href: normalizeExternalHref(socials.linkedin),
+      icon: <Linkedin className="w-[17px] h-[17px]" strokeWidth={2} aria-hidden="true" />,
     },
     {
       key: 'github',
-      label: 'GitHub',
-      href: socials.github,
-      icon: <Github className="w-4 h-4" aria-hidden="true" />,
-    },
-    {
-      key: 'email',
-      label: 'Email',
-      href: socials.email ? `mailto:${socials.email}` : '',
-      icon: <Mail className="w-4 h-4" aria-hidden="true" />,
+      label: 'GitHub Profile',
+      href: normalizeExternalHref(socials.github),
+      icon: <Github className="w-[17px] h-[17px]" strokeWidth={2} aria-hidden="true" />,
     },
   ];
 
+  const emailHref = socials.email.trim() ? `mailto:${socials.email.trim()}` : '';
+
   return (
     <div className="flex flex-wrap items-center gap-2.5">
-      {items.map((item) =>
-        item.href ? (
-          <a
-            key={item.key}
-            href={item.href}
-            target={item.key === 'email' ? undefined : '_blank'}
-            rel={item.key === 'email' ? undefined : 'noopener noreferrer'}
-            aria-label={item.label}
-            title={item.label}
-            className={baseBtnClass}
-          >
-            {item.icon}
-          </a>
-        ) : isOwner ? (
-          <button
-            key={item.key}
-            type="button"
-            onClick={onConfigureSocials}
-            aria-label={`Configure ${item.label} link`}
-            title={`${item.label} (Click to set link)`}
-            className={baseBtnClass}
-          >
-            {item.icon}
-          </button>
-        ) : (
-          <span
-            key={item.key}
-            aria-label={`${item.label} not linked yet`}
-            title={`${item.label} link not published yet`}
-            className={inertIconClass}
-          >
-            {item.icon}
-          </span>
-        )
+      {items.map((item) => {
+        if (item.href) {
+          return (
+            <a
+              key={item.key}
+              href={item.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={item.label}
+              title={item.label}
+              className={activeBtnClass}
+            >
+              {item.icon}
+            </a>
+          );
+        }
+        if (isOwner) {
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={onConfigureSocials}
+              aria-label={`Add ${item.label}`}
+              title={`Add ${item.label} in Admin Settings`}
+              className={ownerSetupClass}
+            >
+              {item.icon}
+            </button>
+          );
+        }
+        return null;
+      })}
+
+      {/* Email always opens direct mailto when set, or /contact page so every visible social icon works */}
+      {emailHref ? (
+        <a
+          href={emailHref}
+          aria-label="Send Email"
+          title="Send Email"
+          className={activeBtnClass}
+        >
+          <Mail className="w-[17px] h-[17px]" aria-hidden="true" />
+        </a>
+      ) : (
+        <Link
+          to="/contact"
+          aria-label="Contact Page"
+          title="Contact Rishi Ram Thapa"
+          className={activeBtnClass}
+        >
+          <Mail className="w-[17px] h-[17px]" aria-hidden="true" />
+        </Link>
       )}
     </div>
   );

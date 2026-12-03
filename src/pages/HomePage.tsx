@@ -4,7 +4,6 @@ import {
   BookMarked,
   BookOpen,
   Briefcase,
-  Check,
   ExternalLink,
   Landmark,
   Mail,
@@ -13,12 +12,11 @@ import {
   TrendingUp,
   User,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { CmsArticle } from '../data/knowledgeDefaults';
 import { PortfolioProject, PortfolioSiteData } from '../data/siteData';
 import { usePageSeo } from '../utils/seo';
-import { CORPORATE_EASE, SectionReveal, StaggerItem } from '../components/MotionPrimitives';
+import { SectionReveal, StaggerItem } from '../components/MotionPrimitives';
 import { ResilientImage } from '../components/ResilientImage';
 import { SocialIcons } from '../components/SocialIcons';
 
@@ -127,14 +125,14 @@ export function HomePage({
   return (
     <div className="bg-white dark:bg-[#071021] transition-colors">
       {/* A. HERO SECTION */}
-      <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-12 pb-16 lg:pt-20 lg:pb-24">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-12 lg:gap-14">
+      <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-9 pb-14 sm:pt-14 sm:pb-16 lg:pt-20 lg:pb-24">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-10 lg:gap-14">
           {/* Left Column: Brand Typography & CTAs */}
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-8">
-            <div className="space-y-6">
-              <div className="inline-flex items-center gap-2.5 text-[10px] sm:text-xs font-mono uppercase tracking-[0.09em] sm:tracking-[0.14em] text-[#64748B] dark:text-slate-400">
-                <span className="w-5 sm:w-6 h-px bg-[var(--brand-accent)] shrink-0" aria-hidden="true" />
-                <span>
+          <div className="lg:col-span-7 flex flex-col justify-between space-y-7">
+            <div className="space-y-5 sm:space-y-6">
+              <div className="inline-flex items-center gap-2 text-[10px] sm:text-xs font-mono tracking-[0.04em] sm:tracking-[0.12em] text-[#64748B] dark:text-slate-400">
+                <span className="w-4 sm:w-6 h-px bg-[var(--brand-accent)] shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">
                   {siteData.heroBadge || 'DESIGNER · LEARNER · RESEARCH ENTHUSIAST'}
                 </span>
               </div>
@@ -152,7 +150,7 @@ export function HomePage({
                 {siteData.heroIntro}
               </p>
 
-              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+              <div className="flex flex-wrap items-center gap-3.5 pt-1">
                 <Link
                   to="/portfolio"
                   className="inline-flex items-center justify-center gap-2.5 px-6 py-3 min-h-[44px] text-sm font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 hover:-translate-y-0.5 rounded-md transition-all duration-200 whitespace-nowrap"
@@ -163,14 +161,14 @@ export function HomePage({
 
                 <Link
                   to="/learning"
-                  className="inline-flex items-center justify-center px-6 py-3 min-h-[44px] text-sm font-semibold text-[var(--brand-primary)] dark:text-slate-100 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-700 hover:border-[var(--brand-primary)] dark:hover:border-slate-500 hover:-translate-y-0.5 rounded-md transition-all duration-200 whitespace-nowrap"
+                  className="inline-flex items-center justify-center px-6 py-3 min-h-[44px] text-sm font-semibold text-[var(--brand-primary)] dark:text-slate-100 bg-white dark:bg-[#0B1933] border border-[#CBD5E1] dark:border-slate-700 hover:border-[var(--brand-primary)] dark:hover:border-slate-500 hover:-translate-y-0.5 rounded-md transition-all duration-200 whitespace-nowrap"
                 >
                   Explore Learning
                 </Link>
               </div>
             </div>
 
-            <div className="pt-6 border-t border-[#E8EDF4] dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+            <div className="pt-5 border-t border-[#E8EDF4] dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
               <SocialIcons
                 socials={siteData.socials}
                 isOwner={isOwner}
@@ -183,43 +181,26 @@ export function HomePage({
           </div>
 
           {/* Right Column: CONCEPT D — REFINED CIRCULAR PORTRAIT */}
-          <div className="lg:col-span-5 flex flex-col items-center justify-center relative py-4 lg:py-2 group">
+          <div className="lg:col-span-5 flex flex-col items-center justify-center relative py-2">
             {/* Subtle light-blue ambient glow */}
             <div
               aria-hidden="true"
               className="absolute w-72 h-72 sm:w-80 sm:h-80 rounded-full bg-[var(--brand-accent)]/[0.08] dark:bg-[var(--brand-accent)]/[0.14] blur-3xl pointer-events-none"
             />
 
-            {/* Minimal geometric background accent */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 360 360"
-              className="absolute w-[310px] h-[310px] sm:w-[350px] sm:h-[350px] pointer-events-none text-[var(--brand-primary)] dark:text-slate-400"
-            >
-              <line x1="180" y1="0" x2="180" y2="28" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1" />
-              <line x1="180" y1="332" x2="180" y2="360" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1" />
-              <line x1="0" y1="180" x2="28" y2="180" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1" />
-              <line x1="332" y1="180" x2="360" y2="180" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1" />
-            </svg>
-
             {/* Single thin navy-blue outer ring + clean white border around uploaded portrait */}
-            <div className="relative z-10 p-2 rounded-full border border-[var(--brand-primary)]/85 dark:border-slate-500/80">
+            <div className="relative z-10 p-2 rounded-full border border-[var(--brand-primary)]/85 dark:border-slate-500/80 bg-white/90 dark:bg-[#071021]/90">
               {portraitDataUrl ? (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.3, ease: CORPORATE_EASE }}
-                  className="w-60 h-60 sm:w-72 sm:h-72 rounded-full overflow-hidden border-[6px] border-white dark:border-[#0B1933] bg-white"
-                >
+                <div className="w-60 h-60 sm:w-72 sm:h-72 rounded-full overflow-hidden border-[6px] border-white dark:border-[#0B1933] bg-white">
                   <img
                     src={portraitDataUrl}
-                    alt={`${siteData.name} — Graphic Designer and Continuous Learner`}
+                    alt={`${siteData.name} — Graphic Designer and Lifelong Learner`}
                     loading="eager"
                     decoding="sync"
                     fetchPriority="high"
                     className="w-full h-full object-cover"
                   />
-                </motion.div>
+                </div>
               ) : isPortraitLoading ? (
                 <div className="w-60 h-60 sm:w-72 sm:h-72 rounded-full border-[6px] border-white dark:border-[#0B1933] bg-[#F7F9FC] dark:bg-slate-800 animate-pulse" />
               ) : (
@@ -300,50 +281,104 @@ export function HomePage({
         <section className="border-t border-[#E8EDF4] dark:border-slate-800/80 bg-[var(--surface-soft)] dark:bg-[#0A1428] py-16 lg:py-20 transition-colors">
           <div className="max-w-7xl mx-auto px-5 sm:px-8">
             <SectionReveal>
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-                <div className="lg:col-span-5 space-y-3">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+                {/* Left: Heading & Lead Summary */}
+                <div className="lg:col-span-5 space-y-4">
                   <div className="text-xs font-mono text-[var(--brand-accent)]">
-                    ABOUT PROFILE
+                    About Profile
                   </div>
-                  <h2 className="text-2xl sm:text-3xl font-bold text-[var(--brand-primary)] dark:text-white">
+                  <h2 className="text-2xl sm:text-3xl font-bold text-[var(--brand-primary)] dark:text-white leading-tight">
                     Creativity grounded in continuous study.
                   </h2>
-                </div>
-
-                <div className="lg:col-span-7 space-y-6">
-                  <p className="text-base text-[#17243A] dark:text-slate-200 leading-relaxed">
+                  <p className="text-sm sm:text-base text-[#17243A]/90 dark:text-slate-200 leading-relaxed">
                     {siteData.about.introduction}
                   </p>
-                  <p className="text-sm text-[#64748B] dark:text-slate-400 leading-relaxed">
-                    {siteData.about.personalJourney || siteData.about.careerGoalsPlaceholder}
-                  </p>
-
-                  {/* 6 Interdisciplinary Pillars */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-                    {CORE_ABOUT_PILLARS.map((item) => (
-                      <div
-                        key={item}
-                        className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-md bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 text-xs font-semibold text-[var(--brand-primary)] dark:text-slate-200"
-                      >
-                        <Check
-                          className="w-3.5 h-3.5 text-[var(--brand-accent)] shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span>{item}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="pt-1">
+                  <div className="pt-2">
                     <Link
                       to="/about"
                       className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--brand-accent)] hover:underline"
                     >
-                      <span>Read Full Profile</span>
+                      <span>Read Full Biography</span>
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </Link>
                   </div>
                 </div>
+
+                {/* Right: 2x2 Editorial Hierarchy Matrix */}
+                <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                    className="p-5 sm:p-6 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-2"
+                  >
+                    <div className="text-xs font-mono text-[var(--brand-accent)] tabular-nums">
+                      01 · Professional Identity
+                    </div>
+                    <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+                      Graphic Designer &amp; Lifelong Learner
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
+                      Combining graphic design and visual communication with structured study across Loksewa, management, banking, and public-sector research.
+                    </p>
+                  </div>
+
+                  <div
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                    className="p-5 sm:p-6 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-2"
+                  >
+                    <div className="text-xs font-mono text-[var(--brand-accent)] tabular-nums">
+                      02 · Education
+                    </div>
+                    <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+                      Academic &amp; Study Foundation
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
+                      {siteData.about.educationPlaceholder &&
+                      !siteData.about.educationPlaceholder.toLowerCase().includes('site customizer') &&
+                      !siteData.about.educationPlaceholder.toLowerCase().includes('update academic credentials') &&
+                      !siteData.about.educationPlaceholder.toLowerCase().includes('kept blank until verified')
+                        ? siteData.about.educationPlaceholder
+                        : 'Ongoing academic and self-directed study across Management, Economics, Banking Systems, and Public Administration.'}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                    className="p-5 sm:p-6 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-2"
+                  >
+                    <div className="text-xs font-mono text-[var(--brand-accent)] tabular-nums">
+                      03 · Creative Journey
+                    </div>
+                    <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+                      Visual Craft &amp; Communication
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
+                      {siteData.about.personalJourney || siteData.about.designExpertise}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{ borderRadius: 'var(--radius-card)' }}
+                    className="p-5 sm:p-6 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-2"
+                  >
+                    <div className="text-xs font-mono text-[var(--brand-accent)] tabular-nums">
+                      04 · Learning Interests
+                    </div>
+                    <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+                      Management, Banking, Economics &amp; Loksewa
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-300 leading-relaxed">
+                      {siteData.about.financeFocus || siteData.about.interestsSummary}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Subtle bottom focus line */}
+              <div className="mt-8 pt-6 border-t border-[#E8EDF4] dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-[#64748B] dark:text-slate-400">
+                <span className="font-mono text-[11px] text-[var(--brand-primary)] dark:text-slate-300">
+                  Core Focus Areas
+                </span>
+                <span>{CORE_ABOUT_PILLARS.join(' · ')}</span>
               </div>
             </SectionReveal>
           </div>

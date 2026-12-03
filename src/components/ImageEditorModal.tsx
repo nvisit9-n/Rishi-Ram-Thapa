@@ -178,8 +178,8 @@ export function ImageEditorModal({
       const frameW = Math.max(1, frameRect.width);
       const frameH = Math.max(1, frameRect.height);
 
-      // Output crisp, fast-loading web resolution
-      const outW = shape === 'circle' ? 420 : 800;
+      // Output sharp high-DPI web resolution without over-compressing natural facial detail
+      const outW = shape === 'circle' ? 960 : 1200;
       const outH = Math.round(outW / selectedAspect);
 
       const canvas = document.createElement('canvas');
@@ -188,6 +188,8 @@ export function ImageEditorModal({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, outW, outH);
 
@@ -213,15 +215,15 @@ export function ImageEditorModal({
       ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
 
-      let resultDataUrl = canvas.toDataURL('image/webp', 0.82);
+      let resultDataUrl = canvas.toDataURL('image/webp', 0.92);
       if (!resultDataUrl.startsWith('data:image/webp')) {
-        resultDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        resultDataUrl = canvas.toDataURL('image/jpeg', 0.92);
       }
-      if (resultDataUrl.length > 200000) {
-        const lighter = canvas.toDataURL('image/webp', 0.7);
+      if (resultDataUrl.length > 550000) {
+        const lighter = canvas.toDataURL('image/webp', 0.84);
         resultDataUrl = lighter.startsWith('data:image/webp')
           ? lighter
-          : canvas.toDataURL('image/jpeg', 0.68);
+          : canvas.toDataURL('image/jpeg', 0.84);
       }
       onSave(resultDataUrl);
       onClose();

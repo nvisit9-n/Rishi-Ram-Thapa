@@ -144,7 +144,9 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
   const legacyHeroIntro =
     !raw.heroIntro ||
     raw.heroIntro ===
-      "I'm Rishi Ram Thapa — a Graphic Designer and Finance Learner with a passion for creativity, knowledge, banking and public service."
+      "I'm Rishi Ram Thapa — a Graphic Designer and Finance Learner with a passion for creativity, knowledge, banking and public service." ||
+    raw.heroIntro ===
+      "I'm Rishi Ram Thapa — a Graphic Designer and Loksewa Aspirant, passionate about creativity, knowledge and meaningful impact."
       ? DEFAULT_SITE_DATA.heroIntro
       : raw.heroIntro;
 

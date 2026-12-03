@@ -619,11 +619,11 @@ export default function App() {
     root.style.setProperty('--surface-soft', theme.softSurfaceColor);
     root.style.setProperty(
       '--font-display-active',
-      `"${theme.displayFont}", ui-sans-serif, system-ui, sans-serif`
+      `"${theme.displayFont}", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif`
     );
     root.style.setProperty(
       '--font-body-active',
-      `"${theme.bodyFont}", ui-sans-serif, system-ui, sans-serif`
+      `"${theme.bodyFont}", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif`
     );
     root.style.setProperty('--body-font-size', `${theme.bodySizePx}px`);
     root.style.setProperty('--body-line-height', String(theme.lineHeight));
@@ -870,6 +870,7 @@ export default function App() {
               element={
                 <LoksewaPage
                   notes={resolvedLoksewa}
+                  resources={resolvedResources}
                   isOwner={isOwner}
                   onManageLoksewa={() => navigate('/admin/dashboard?tab=loksewa')}
                 />
@@ -881,6 +882,7 @@ export default function App() {
               element={
                 <NrbBankingPage
                   notes={resolvedNrb}
+                  resources={resolvedResources}
                   isOwner={isOwner}
                   onManageNrb={() => navigate('/admin/dashboard?tab=nrb')}
                 />
@@ -893,6 +895,7 @@ export default function App() {
                 <PublicationsHubPage
                   mode="knowledge"
                   articles={resolvedArticles}
+                  resources={resolvedResources}
                   isOwner={isOwner}
                   onManageArticles={() => navigate('/admin/dashboard?tab=articles')}
                 />

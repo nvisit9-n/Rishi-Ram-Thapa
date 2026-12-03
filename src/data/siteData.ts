@@ -468,7 +468,7 @@ export const DEFAULT_SITE_DATA: PortfolioSiteData = {
   tagline: 'Creativity. Knowledge. Growth.',
   heroBadge: 'DESIGNER · LEARNER · RESEARCH ENTHUSIAST',
   heroIntro:
-    "I'm Rishi Ram Thapa — a Graphic Designer and Loksewa Aspirant, passionate about creativity, knowledge and meaningful impact.",
+    "I'm Rishi Ram Thapa — a Graphic Designer and lifelong learner exploring the intersection of creativity, management, banking, economics and public-sector research.",
   brandStatement:
     "I'm Rishi Ram Thapa — a Graphic Designer, Loksewa Aspirant, Management & Banking Learner, and Research Enthusiast combining visual communication with continuous study.",
   footerTagline: 'Designing Ideas. Learning Every Day.',
