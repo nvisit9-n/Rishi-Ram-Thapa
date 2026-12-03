@@ -26,15 +26,28 @@ export function ResilientImage({
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [errorSrc, setErrorSrc] = useState<string | null>(null);
 
-  const isLoaded = src.startsWith('data:') || loadedSrc === src;
-  const hasError = errorSrc === src;
+  const isResolvingRef = src.startsWith('media://');
+  const isDataOrEmpty = src.startsWith('data:');
+  const isLoaded = isDataOrEmpty || loadedSrc === src;
+  const hasError = !isResolvingRef && errorSrc === src;
 
   useEffect(() => {
     const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
+    if (src && !isResolvingRef && el && el.complete && el.naturalWidth > 0) {
       setLoadedSrc(src);
     }
-  }, [src]);
+  }, [src, isResolvingRef]);
+
+  if (isResolvingRef) {
+    return (
+      <div
+        aria-label={alt}
+        className={`relative w-full overflow-hidden bg-slate-200/70 dark:bg-slate-800/70 animate-pulse ${
+          naturalAspect ? 'min-h-[220px]' : 'h-full'
+        } ${className}`}
+      />
+    );
+  }
 
   if (hasError || !src) {
     return (
@@ -60,7 +73,7 @@ export function ResilientImage({
       {!isLoaded && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
+          className="absolute inset-0 bg-slate-200/70 dark:bg-slate-800/70 animate-pulse pointer-events-none"
         />
       )}
       <img
@@ -73,9 +86,9 @@ export function ResilientImage({
         referrerPolicy="no-referrer"
         onLoad={() => setLoadedSrc(src)}
         onError={() => setErrorSrc(src)}
-        className={`${className} ${
-          revealOnView ? 'transition-[opacity,transform] duration-200 ease-out' : 'transition-opacity duration-150 ease-out'
-        } ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
+        className={`relative z-[1] ${className} ${
+          revealOnView ? 'transition-transform duration-200 ease-out' : ''
+        }`}
       />
     </div>
   );

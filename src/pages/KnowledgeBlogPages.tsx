@@ -11,7 +11,7 @@ import { EditorialProse } from '../components/EditorialProse';
 import { ResilientImage } from '../components/ResilientImage';
 
 interface PublicationsHubProps {
-  mode: 'blog' | 'knowledge';
+  mode: 'blog' | 'knowledge' | 'insights';
   articles: CmsArticle[];
   isOwner: boolean;
   onManageArticles: () => void;
@@ -26,18 +26,27 @@ export function PublicationsHubPage({
   onManageArticles,
 }: PublicationsHubProps) {
   const isKnowledge = mode === 'knowledge';
+  const isInsights = mode === 'insights';
+  const basePath = isKnowledge ? '/knowledge' : isInsights ? '/insights' : '/blog';
+  const pageHeading = isKnowledge
+    ? 'Knowledge Hub'
+    : isInsights
+    ? 'Insights & Perspectives'
+    : 'Blog & Publications';
 
   usePageSeo({
     title: isKnowledge
       ? 'Knowledge Hub — Nepalese Economy, Policy & Research | Rishi Ram Thapa'
+      : isInsights
+      ? 'Insights & Perspectives — Design, Banking & Research | Rishi Ram Thapa'
       : 'Blog & Publications — Design, Banking & Research | Rishi Ram Thapa',
     description: isKnowledge
       ? 'Research articles on Nepalese economy, national budget, economic survey, monetary and fiscal policy, and current affairs.'
       : 'Editorial articles on graphic design, management discipline, banking literacy, and personal growth by Rishi Ram Thapa.',
-    path: isKnowledge ? '/knowledge' : '/blog',
+    path: basePath,
     breadcrumbs: [
       { name: 'Home', path: '/' },
-      { name: isKnowledge ? 'Knowledge Hub' : 'Blog', path: isKnowledge ? '/knowledge' : '/blog' },
+      { name: pageHeading, path: basePath },
     ],
   });
 
@@ -91,19 +100,19 @@ export function PublicationsHubPage({
 
   return (
     <div className="bg-white dark:bg-[#071021] min-h-[80vh] transition-colors">
-      <section className="border-b border-slate-200/80 dark:border-slate-800 bg-[var(--surface-soft)] dark:bg-[#0A1428] py-12 lg:py-16">
+      <section className="border-b border-[#E8EDF4] dark:border-slate-800 bg-[var(--surface-soft)] dark:bg-[#0A1428] py-12 lg:py-16">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-3xl space-y-3">
             <div className="text-xs font-mono text-[var(--brand-accent)]">
-              {isKnowledge ? 'Research & Economic Literacy' : 'Editorial Archive'}
+              {isKnowledge ? 'Research & Economic Literacy' : 'Writing, Design & Research Archive'}
             </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-[var(--brand-primary)] dark:text-white">
-              {isKnowledge ? 'Knowledge Hub' : 'Blog & Publications'}
+              {pageHeading}
             </h1>
-            <p className="text-sm sm:text-base text-[#687386] dark:text-slate-300 leading-relaxed">
+            <p className="text-sm sm:text-base text-[#64748B] dark:text-slate-300 leading-relaxed">
               {isKnowledge
                 ? 'Analytical study briefs on the Nepalese economy, national budget, monetary & fiscal policy, financial markets, and current affairs.'
-                : 'Essays, creative design reflections, financial literacy guides, and learning notes written for clarity and practical reference.'}
+                : 'Essays, creative design reflections, financial literacy guides, and learning perspectives written for clarity and practical reference.'}
             </p>
           </div>
 

@@ -216,7 +216,9 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
               {[
                 { label: 'Home & Overview', to: '/' },
                 { label: 'About Me & CV', to: '/about' },
+                { label: 'Learning Hub', to: '/learning' },
                 { label: 'Creative Portfolio', to: '/portfolio' },
+                { label: 'Insights & Perspectives', to: '/insights' },
                 { label: 'Loksewa Preparation', to: '/loksewa' },
                 { label: 'NRB & Banking', to: '/nrb' },
                 { label: 'Knowledge Hub', to: '/knowledge' },
@@ -229,7 +231,7 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
                   <Link
                     to={link.to}
                     onClick={onClose}
-                    className="font-medium text-[#2864D8] hover:underline"
+                    className="font-medium text-[#1769E8] hover:underline"
                   >
                     {link.label}
                   </Link>

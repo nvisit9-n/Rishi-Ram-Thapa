@@ -396,12 +396,12 @@ export function ProjectDetailModal({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-4 border-y border-[#E8EDF4] dark:border-slate-800 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-4 border-y border-[#E8EDF4] dark:border-slate-800 text-sm">
               <div>
                 <div className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                   Client / Context
                 </div>
-                <div className="mt-1 font-semibold text-[#0B1933] dark:text-white">
+                <div className="mt-1 font-semibold text-[#17243A] dark:text-white">
                   {project.clientLabel}
                 </div>
               </div>
@@ -409,8 +409,18 @@ export function ProjectDetailModal({
                 <div className="text-xs font-medium text-[#64748B] dark:text-slate-400">
                   Deliverables
                 </div>
-                <div className="mt-1 font-semibold text-[#0B1933] dark:text-white">
+                <div className="mt-1 font-semibold text-[#17243A] dark:text-white">
                   {project.deliverables}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-[#64748B] dark:text-slate-400">
+                  {Array.isArray(project.tools) && project.tools.length > 0 ? 'Tools & Year' : 'Timeline'}
+                </div>
+                <div className="mt-1 font-semibold text-[#17243A] dark:text-white">
+                  {Array.isArray(project.tools) && project.tools.length > 0
+                    ? `${project.tools.join(' · ')} (${project.yearLabel})`
+                    : project.yearLabel}
                 </div>
               </div>
             </div>

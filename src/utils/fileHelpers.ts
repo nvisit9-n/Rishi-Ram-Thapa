@@ -21,7 +21,7 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 
 export async function processUploadedImage(
   file: File,
-  maxDimension = 1200,
+  maxDimension = 1080,
   quality = 0.8
 ): Promise<string> {
   const rawUrl = await readFileAsDataUrl(file);
@@ -33,7 +33,12 @@ export async function processUploadedImage(
     const img = new Image();
     img.onload = () => {
       const { width, height } = img;
-      if (width <= maxDimension && height <= maxDimension && file.size < 220 * 1024) {
+      if (
+        width <= maxDimension &&
+        height <= maxDimension &&
+        file.size < 110 * 1024 &&
+        (file.type === 'image/webp' || file.type === 'image/jpeg')
+      ) {
         resolve(rawUrl);
         return;
       }
@@ -51,24 +56,24 @@ export async function processUploadedImage(
         return;
       }
 
+      if (file.type !== 'image/png') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetWidth, targetHeight);
+      }
       ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-      const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-      let result = canvas.toDataURL(outputType, quality);
 
-      if (result.length > 290000) {
-        const jpegCanvas = document.createElement('canvas');
-        jpegCanvas.width = targetWidth;
-        jpegCanvas.height = targetHeight;
-        const jCtx = jpegCanvas.getContext('2d');
-        if (jCtx) {
-          jCtx.fillStyle = '#FFFFFF';
-          jCtx.fillRect(0, 0, targetWidth, targetHeight);
-          jCtx.drawImage(img, 0, 0, targetWidth, targetHeight);
-          result = jpegCanvas.toDataURL('image/jpeg', 0.8);
-          if (result.length > 290000) {
-            result = jpegCanvas.toDataURL('image/jpeg', 0.68);
-          }
-        }
+      // Prefer WebP for 35-55% smaller payloads while preserving crispness (transparent PNG supported too)
+      let result = canvas.toDataURL('image/webp', quality);
+      if (!result.startsWith('data:image/webp')) {
+        const fallbackType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        result = canvas.toDataURL(fallbackType, quality);
+      }
+
+      if (result.length > 220000) {
+        const lower = canvas.toDataURL('image/webp', 0.68);
+        result = lower.startsWith('data:image/webp')
+          ? lower
+          : canvas.toDataURL('image/jpeg', 0.72);
       }
       resolve(result);
     };

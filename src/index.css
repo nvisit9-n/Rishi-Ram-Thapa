@@ -2,14 +2,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --brand-primary: #101C32;
-  --brand-accent: #2864D8;
-  --surface-soft: #F8F9FC;
-  --ink-charcoal: #252B36;
-  --text-muted: #687386;
-  --border-subtle: #E2E8F0;
+  --brand-primary: #102747;
+  --brand-accent: #1769E8;
+  --surface-soft: #F7F9FC;
+  --ink-charcoal: #17243A;
+  --text-muted: #64748B;
+  --border-subtle: #E8EDF4;
   --font-display-active: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-body-active: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body-active: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --body-font-size: 16px;
   --body-line-height: 1.65;
   --heading-tracking: -0.025em;

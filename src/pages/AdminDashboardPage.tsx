@@ -226,6 +226,7 @@ export function AdminDashboardPage({
   const [settingsForm, setSettingsForm] = useState({
     name: siteData.name,
     tagline: siteData.tagline,
+    heroBadge: siteData.heroBadge,
     heroIntro: siteData.heroIntro,
     brandStatement: siteData.brandStatement,
     email: siteData.socials.email,
@@ -241,12 +242,22 @@ export function AdminDashboardPage({
     financeFocus: siteData.about.financeFocus || siteData.about.interestsSummary,
     loksewaJourney: siteData.about.loksewaJourney || '',
     visionGoals: siteData.about.visionGoals || siteData.about.careerGoalsPlaceholder,
+    initiativeName: siteData.initiative.name,
+    initiativeDesc: siteData.initiative.description,
+    initiativeUrl: siteData.initiative.platformUrl,
+    showAbout: siteData.sectionVisibility.about,
+    showPortfolio: siteData.sectionVisibility.portfolio,
+    showLearning: siteData.sectionVisibility.learning,
+    showInitiative: siteData.sectionVisibility.initiative,
+    showInsights: siteData.sectionVisibility.insights,
+    showSkills: siteData.sectionVisibility.skills,
   });
 
   useEffect(() => {
     setSettingsForm({
       name: siteData.name,
       tagline: siteData.tagline,
+      heroBadge: siteData.heroBadge,
       heroIntro: siteData.heroIntro,
       brandStatement: siteData.brandStatement,
       email: siteData.socials.email,
@@ -262,6 +273,15 @@ export function AdminDashboardPage({
       financeFocus: siteData.about.financeFocus || siteData.about.interestsSummary,
       loksewaJourney: siteData.about.loksewaJourney || '',
       visionGoals: siteData.about.visionGoals || siteData.about.careerGoalsPlaceholder,
+      initiativeName: siteData.initiative.name,
+      initiativeDesc: siteData.initiative.description,
+      initiativeUrl: siteData.initiative.platformUrl,
+      showAbout: siteData.sectionVisibility.about,
+      showPortfolio: siteData.sectionVisibility.portfolio,
+      showLearning: siteData.sectionVisibility.learning,
+      showInitiative: siteData.sectionVisibility.initiative,
+      showInsights: siteData.sectionVisibility.insights,
+      showSkills: siteData.sectionVisibility.skills,
     });
   }, [siteData]);
 
@@ -553,8 +573,24 @@ export function AdminDashboardPage({
       ...siteData,
       name: settingsForm.name.trim() || siteData.name,
       tagline: settingsForm.tagline.trim(),
+      heroBadge: settingsForm.heroBadge.trim(),
       heroIntro: settingsForm.heroIntro.trim(),
       brandStatement: settingsForm.brandStatement.trim(),
+      sectionVisibility: {
+        ...siteData.sectionVisibility,
+        about: settingsForm.showAbout,
+        portfolio: settingsForm.showPortfolio,
+        learning: settingsForm.showLearning,
+        initiative: settingsForm.showInitiative,
+        insights: settingsForm.showInsights,
+        skills: settingsForm.showSkills,
+      },
+      initiative: {
+        ...siteData.initiative,
+        name: settingsForm.initiativeName.trim() || 'Banking Tayari Nepal',
+        description: settingsForm.initiativeDesc.trim(),
+        platformUrl: settingsForm.initiativeUrl.trim(),
+      },
       socials: {
         ...siteData.socials,
         email: settingsForm.email.trim(),
@@ -575,7 +611,7 @@ export function AdminDashboardPage({
         visionGoals: settingsForm.visionGoals,
       },
     });
-    notify('Saved Brand Identity, About Profile, and Social Links.');
+    notify('Saved Brand Identity, Featured Initiative, Section Toggles, and Social Links.');
   };
 
   const unreadMessagesCount = messages.filter((m) => !m.isRead).length;
@@ -1800,6 +1836,17 @@ export function AdminDashboardPage({
             </div>
 
             <div>
+              <label className="block text-xs font-semibold mb-1">Hero Eyebrow Label</label>
+              <input
+                type="text"
+                value={settingsForm.heroBadge}
+                onChange={(e) => setSettingsForm({ ...settingsForm, heroBadge: e.target.value })}
+                placeholder="DESIGNER · LEARNER · RESEARCH ENTHUSIAST"
+                className="w-full px-3 py-2 text-xs font-mono bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-700 rounded-md"
+              />
+            </div>
+
+            <div>
               <label className="block text-xs font-semibold mb-1">Hero Supporting Statement</label>
               <textarea
                 rows={2}
@@ -1838,6 +1885,15 @@ export function AdminDashboardPage({
                 />
               </div>
               <div>
+                <label className="block text-xs font-semibold mb-1">YouTube Channel URL</label>
+                <input
+                  type="url"
+                  value={settingsForm.youtube}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, youtube: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-700 rounded-md"
+                />
+              </div>
+              <div>
                 <label className="block text-xs font-semibold mb-1">LinkedIn URL</label>
                 <input
                   type="url"
@@ -1845,6 +1901,91 @@ export function AdminDashboardPage({
                   onChange={(e) => setSettingsForm({ ...settingsForm, linkedin: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-700 rounded-md"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">GitHub URL</label>
+                <input
+                  type="url"
+                  value={settingsForm.github}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, github: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-700 rounded-md"
+                />
+              </div>
+            </div>
+
+            {/* Featured Initiative Settings */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="text-xs font-bold text-[var(--brand-primary)] dark:text-white">
+                Featured Initiative (Banking Tayari Nepal)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Initiative Title</label>
+                  <input
+                    type="text"
+                    value={settingsForm.initiativeName}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, initiativeName: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-700 rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Platform Link URL (Optional)</label>
+                  <input
+                    type="url"
+                    value={settingsForm.initiativeUrl}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, initiativeUrl: e.target.value })
+                    }
+                    placeholder="https://..."
+                    className="w-full px-3 py-2 text-xs bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-700 rounded-md"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Initiative Description</label>
+                <textarea
+                  rows={2}
+                  value={settingsForm.initiativeDesc}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, initiativeDesc: e.target.value })
+                  }
+                  className="w-full px-3 py-2 text-xs bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-700 rounded-md"
+                />
+              </div>
+            </div>
+
+            {/* Homepage Section Toggles */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="text-xs font-bold text-[var(--brand-primary)] dark:text-white">
+                Homepage Section Visibility
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                {(
+                  [
+                    ['showAbout', 'About Preview'],
+                    ['showPortfolio', 'Creative Works'],
+                    ['showLearning', 'Learning Beyond Design'],
+                    ['showInitiative', 'Banking Tayari Nepal'],
+                    ['showInsights', 'Insights & Perspectives'],
+                    ['showSkills', 'Skills & Tools'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="inline-flex items-center gap-2 p-2.5 rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-800 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={settingsForm[key]}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, [key]: e.target.checked })
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
               </div>
             </div>
 

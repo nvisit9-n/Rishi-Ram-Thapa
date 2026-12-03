@@ -74,6 +74,12 @@ function sanitizeId(raw: string): string {
   return cleaned || `doc-${Date.now().toString(36)}`;
 }
 
+function readCachedMedia(val: string | undefined, mediaCache: Map<string, string>): string {
+  if (!val) return '';
+  if (!val.startsWith('media://')) return val;
+  return mediaCache.get(val.slice('media://'.length)) || '';
+}
+
 export function subscribeProjectsCollection(
   isOwner: boolean,
   mediaCache: Map<string, string>,
@@ -92,24 +98,52 @@ export function subscribeProjectsCollection(
       const rawItems = snap.docs.map((d) => d.data() as PortfolioProject & { sortOrder?: number });
       rawItems.sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
 
-      const hydrated = await Promise.all(
-        rawItems.map(async (p) => {
-          const imageUrl = (await resolveMediaRef(p.imageUrl, mediaCache)) || '';
-          const galleryImages = Array.isArray(p.galleryImages)
-            ? (
-                await Promise.all(
-                  p.galleryImages.map(async (g) => (await resolveMediaRef(g, mediaCache)) || '')
-                )
-              ).filter(Boolean)
-            : [];
-          return {
-            ...p,
-            imageUrl,
-            galleryImages,
-          };
-        })
+      // Tier 1: Emit immediately with any already-cached / IndexedDB / HTTPS URLs
+      const immediate = rawItems.map((p) => ({
+        ...p,
+        imageUrl: readCachedMedia(p.imageUrl, mediaCache),
+        galleryImages: Array.isArray(p.galleryImages)
+          ? p.galleryImages.map((g) => readCachedMedia(g, mediaCache)).filter(Boolean)
+          : [],
+      }));
+      onData(immediate);
+
+      // Tier 2: Resolve missing cover images first so cards render without waiting on gallery slides
+      const coverUrls = await Promise.all(
+        rawItems.map(async (p) => (await resolveMediaRef(p.imageUrl, mediaCache)) || '')
       );
-      onData(hydrated);
+      const withCovers = rawItems.map((p, idx) => ({
+        ...p,
+        imageUrl: coverUrls[idx],
+        galleryImages: immediate[idx].galleryImages,
+      }));
+      onData(withCovers);
+
+      // Tier 3: Resolve remaining gallery images in background
+      const hasUnresolvedGallery = rawItems.some(
+        (p, idx) =>
+          Array.isArray(p.galleryImages) &&
+          p.galleryImages.filter(Boolean).length > immediate[idx].galleryImages.length
+      );
+      if (hasUnresolvedGallery) {
+        const galleries = await Promise.all(
+          rawItems.map(async (p) =>
+            Array.isArray(p.galleryImages)
+              ? (
+                  await Promise.all(
+                    p.galleryImages.map(async (g) => (await resolveMediaRef(g, mediaCache)) || '')
+                  )
+                ).filter(Boolean)
+              : []
+          )
+        );
+        onData(
+          withCovers.map((p, idx) => ({
+            ...p,
+            galleryImages: galleries[idx],
+          }))
+        );
+      }
     },
     (error) => handleFirestoreError(error, OperationType.LIST, COLLECTIONS.projects)
   );
@@ -133,13 +167,22 @@ export function subscribeArticlesCollection(
       const rawItems = snap.docs.map((d) => d.data() as CmsArticle);
       rawItems.sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
 
-      const hydrated = await Promise.all(
-        rawItems.map(async (a) => ({
-          ...a,
-          featuredImage: (await resolveMediaRef(a.featuredImage, mediaCache)) || '',
-        }))
-      );
-      onData(hydrated);
+      // Emit cached/HTTPS thumbnails immediately
+      const immediate = rawItems.map((a) => ({
+        ...a,
+        featuredImage: readCachedMedia(a.featuredImage, mediaCache),
+      }));
+      onData(immediate);
+
+      if (rawItems.some((a) => a.featuredImage?.startsWith('media://'))) {
+        const hydrated = await Promise.all(
+          rawItems.map(async (a) => ({
+            ...a,
+            featuredImage: (await resolveMediaRef(a.featuredImage, mediaCache)) || '',
+          }))
+        );
+        onData(hydrated);
+      }
     },
     (error) => handleFirestoreError(error, OperationType.LIST, COLLECTIONS.articles)
   );

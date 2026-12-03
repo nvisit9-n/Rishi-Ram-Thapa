@@ -1,9 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, User, getAuth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  query,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-
-export const OWNER_EMAIL = 'nvisit9@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -11,12 +17,18 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export function isVerifiedOwnerUser(user: User | null): boolean {
-  if (!user) return false;
-  return (
-    user.email?.toLowerCase() === OWNER_EMAIL &&
-    user.emailVerified === true
-  );
+/**
+ * Verifies administrator status directly against Firestore security rules on the server
+ * so no owner email or credential check is exposed in public client JavaScript.
+ */
+export async function verifyOwnerAccess(user: User | null): Promise<boolean> {
+  if (!user || !user.emailVerified) return false;
+  try {
+    await getDocs(query(collection(db, 'contact_messages'), limit(1)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export enum OperationType {

@@ -179,7 +179,7 @@ export function ImageEditorModal({
       const frameH = Math.max(1, frameRect.height);
 
       // Output crisp, fast-loading web resolution
-      const outW = shape === 'circle' ? 480 : 840;
+      const outW = shape === 'circle' ? 420 : 800;
       const outH = Math.round(outW / selectedAspect);
 
       const canvas = document.createElement('canvas');
@@ -213,9 +213,15 @@ export function ImageEditorModal({
       ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
 
-      let resultDataUrl = canvas.toDataURL('image/jpeg', 0.8);
-      if (resultDataUrl.length > 290000) {
-        resultDataUrl = canvas.toDataURL('image/jpeg', 0.68);
+      let resultDataUrl = canvas.toDataURL('image/webp', 0.82);
+      if (!resultDataUrl.startsWith('data:image/webp')) {
+        resultDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      }
+      if (resultDataUrl.length > 200000) {
+        const lighter = canvas.toDataURL('image/webp', 0.7);
+        resultDataUrl = lighter.startsWith('data:image/webp')
+          ? lighter
+          : canvas.toDataURL('image/jpeg', 0.68);
       }
       onSave(resultDataUrl);
       onClose();

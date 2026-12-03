@@ -86,7 +86,10 @@ export function usePageSeo({
         jobTitle: 'Graphic Designer & Finance / Loksewa Learner',
         description:
           'Graphic Designer, Finance Learner, Loksewa Aspirant, and Banking Knowledge Enthusiast.',
-        sameAs: ['https://www.behance.net/rishiramthapa'],
+        sameAs: [
+          'https://www.behance.net/rishiramthapa',
+          'https://www.youtube.com/@rishiramthapa1',
+        ],
       },
     ];
 

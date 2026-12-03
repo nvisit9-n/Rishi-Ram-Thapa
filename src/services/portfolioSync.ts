@@ -14,39 +14,26 @@ import {
   PortfolioSiteData,
 } from '../data/siteData';
 import { OperationType, db, handleFirestoreError } from '../firebase';
+import {
+  getMediaFromIndexedDb,
+  persistMediaEntryEverywhere,
+  preloadAllIndexedDbMedia,
+  seedLocalSmallMediaCache,
+} from './mediaStorage';
 
 export const PORTFOLIO_SITE_COLLECTION = 'portfolio_site';
 export const PORTFOLIO_SITE_DOC_ID = 'main';
 export const PORTFOLIO_MEDIA_COLLECTION = 'portfolio_media';
 export const MEDIA_PREFIX = 'media://';
 const MAX_MEDIA_DATA_URL_LENGTH = 890000;
-const LOCAL_MEDIA_CACHE_PREFIX = 'rishi_media_item_v1:';
 const pendingMediaFetches = new Map<string, Promise<string | null>>();
 
 export function seedMediaCacheFromStorage(mediaCache: Map<string, string>): void {
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith(LOCAL_MEDIA_CACHE_PREFIX)) {
-        const mediaId = key.slice(LOCAL_MEDIA_CACHE_PREFIX.length);
-        const val = localStorage.getItem(key);
-        if (mediaId && val) {
-          mediaCache.set(mediaId, val);
-        }
-      }
-    }
-  } catch {
-    // Ignore storage read errors
-  }
+  seedLocalSmallMediaCache(mediaCache);
 }
 
-function persistMediaEntryLocally(mediaId: string, dataUrl: string): void {
-  if (dataUrl.length > 350000) return;
-  try {
-    localStorage.setItem(`${LOCAL_MEDIA_CACHE_PREFIX}${mediaId}`, dataUrl);
-  } catch {
-    // Ignore storage quota errors
-  }
+export async function warmMediaCacheFromIndexedDb(mediaCache: Map<string, string>): Promise<number> {
+  return preloadAllIndexedDbMedia(mediaCache);
 }
 
 export interface StoredPortfolioSiteDoc extends PortfolioSiteData {
@@ -121,6 +108,9 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
   if (!mergedSocials.behance) {
     mergedSocials.behance = DEFAULT_SITE_DATA.socials.behance;
   }
+  if (!mergedSocials.youtube) {
+    mergedSocials.youtube = DEFAULT_SITE_DATA.socials.youtube;
+  }
 
   const rawProjects = Array.isArray(raw.projects)
     ? raw.projects
@@ -129,10 +119,48 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
     ? BEHANCE_RISHI_PROJECTS
     : rawProjects;
 
+  const rawTheme = raw.theme || ({} as Partial<PortfolioSiteData['theme']>);
+  const isLegacyPresetColors =
+    (!rawTheme.primaryColor || rawTheme.primaryColor === '#101C32') &&
+    (!rawTheme.accentColor || rawTheme.accentColor === '#2864D8');
+
+  const resolvedTheme = {
+    ...DEFAULT_SITE_DATA.theme,
+    ...rawTheme,
+    ...(isLegacyPresetColors
+      ? {
+          primaryColor: DEFAULT_SITE_DATA.theme.primaryColor,
+          accentColor: DEFAULT_SITE_DATA.theme.accentColor,
+          softSurfaceColor: DEFAULT_SITE_DATA.theme.softSurfaceColor,
+        }
+      : {}),
+  };
+
+  const legacyHeroBadge =
+    !raw.heroBadge || raw.heroBadge === 'Creativity. Knowledge. Growth.'
+      ? DEFAULT_SITE_DATA.heroBadge
+      : raw.heroBadge;
+
+  const legacyHeroIntro =
+    !raw.heroIntro ||
+    raw.heroIntro ===
+      "I'm Rishi Ram Thapa — a Graphic Designer and Finance Learner with a passion for creativity, knowledge, banking and public service."
+      ? DEFAULT_SITE_DATA.heroIntro
+      : raw.heroIntro;
+
+  const rawSkillIds = Array.isArray(raw.skills) ? raw.skills.map((s) => s.id) : [];
+  const isLegacySkillsDefault =
+    rawSkillIds.length === 8 &&
+    ['ps', 'ai', 'pr', 'ae', 'fg', 'cv', 'cd', 'ms'].every((id) =>
+      rawSkillIds.includes(id)
+    );
+
   return {
     ...DEFAULT_SITE_DATA,
     ...raw,
-    theme: { ...DEFAULT_SITE_DATA.theme, ...(raw.theme || {}) },
+    heroBadge: legacyHeroBadge,
+    heroIntro: legacyHeroIntro,
+    theme: resolvedTheme,
     sectionVisibility: {
       ...DEFAULT_SITE_DATA.sectionVisibility,
       ...(raw.sectionVisibility || {}),
@@ -153,9 +181,10 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
     articles: Array.isArray(raw.articles)
       ? raw.articles
       : DEFAULT_SITE_DATA.articles,
-    skills: Array.isArray(raw.skills)
-      ? raw.skills
-      : DEFAULT_SITE_DATA.skills,
+    skills:
+      !Array.isArray(raw.skills) || isLegacySkillsDefault
+        ? DEFAULT_SITE_DATA.skills
+        : raw.skills,
     customPages: Array.isArray(raw.customPages)
       ? raw.customPages
       : DEFAULT_SITE_DATA.customPages,
@@ -203,7 +232,7 @@ export async function ensureMediaStored(
       });
     }
     mediaCache.set(mediaId, dataUrl);
-    persistMediaEntryLocally(mediaId, dataUrl);
+    persistMediaEntryEverywhere(mediaId, dataUrl);
     return refUri;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, mediaPath);
@@ -229,12 +258,19 @@ export async function resolveMediaRef(
   const mediaPath = `${PORTFOLIO_MEDIA_COLLECTION}/${mediaId}`;
   const promise = (async (): Promise<string | null> => {
     try {
+      // Fast local IndexedDB hit before hitting Firestore network
+      const idbVal = await getMediaFromIndexedDb(mediaId);
+      if (idbVal) {
+        mediaCache.set(mediaId, idbVal);
+        return idbVal;
+      }
+
       const snap = await getDoc(doc(db, PORTFOLIO_MEDIA_COLLECTION, mediaId));
       if (snap.exists()) {
         const dataUrl = snap.data()?.dataUrl;
         if (typeof dataUrl === 'string') {
           mediaCache.set(mediaId, dataUrl);
-          persistMediaEntryLocally(mediaId, dataUrl);
+          persistMediaEntryEverywhere(mediaId, dataUrl);
           return dataUrl;
         }
       }
@@ -320,6 +356,37 @@ export function applyCachedMediaRefs(
     uploadedFiles: siteData.uploadedFiles.map((f) => ({
       ...f,
       dataUrl: strFromCache(f.dataUrl),
+    })),
+  };
+}
+
+export async function hydrateCoverImagesOnly(
+  siteData: PortfolioSiteData,
+  mediaCache: Map<string, string>
+): Promise<PortfolioSiteData> {
+  const resolveStr = async (val: string) => (await resolveMediaRef(val, mediaCache)) || '';
+
+  const [portraitDataUrl, initiativeImageUrl, projectCovers, articleCovers] = await Promise.all([
+    resolveMediaRef(siteData.portraitDataUrl, mediaCache),
+    resolveStr(siteData.initiative.imageUrl),
+    Promise.all(siteData.projects.map((p) => resolveStr(p.imageUrl))),
+    Promise.all(siteData.articles.map((a) => resolveStr(a.imageUrl))),
+  ]);
+
+  return {
+    ...siteData,
+    portraitDataUrl,
+    initiative: {
+      ...siteData.initiative,
+      imageUrl: initiativeImageUrl,
+    },
+    projects: siteData.projects.map((p, idx) => ({
+      ...p,
+      imageUrl: projectCovers[idx] || '',
+    })),
+    articles: siteData.articles.map((a, idx) => ({
+      ...a,
+      imageUrl: articleCovers[idx] || '',
     })),
   };
 }

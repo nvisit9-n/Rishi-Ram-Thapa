@@ -29,19 +29,25 @@ import {
   auth,
   db,
   handleFirestoreError,
-  isVerifiedOwnerUser,
+  verifyOwnerAccess,
 } from './firebase';
 import {
   PORTFOLIO_SITE_COLLECTION,
   PORTFOLIO_SITE_DOC_ID,
   applyCachedMediaRefs,
+  hydrateCoverImagesOnly,
   hydrateSiteDataMedia,
   hydrateVisualMediaOnly,
   normalizeSiteData,
   resolvePortraitOnly,
   saveSiteDataToFirestore,
   seedMediaCacheFromStorage,
+  warmMediaCacheFromIndexedDb,
 } from './services/portfolioSync';
+import {
+  loadFastPortraitLocally,
+  saveFastPortraitLocally,
+} from './services/mediaStorage';
 import {
   COLLECTIONS,
   deleteCollectionDoc,
@@ -61,6 +67,7 @@ import { ProjectDetailModal } from './components/ProjectDetailModal';
 import { CvModal, InfoModal } from './components/UtilityModals';
 import { HomePage } from './pages/HomePage';
 import { AboutPage } from './pages/AboutPage';
+import { LearningHubPage } from './pages/LearningHubPage';
 import { PortfolioPage } from './pages/PortfolioPage';
 import { LoksewaPage } from './pages/LoksewaPage';
 import { NrbBankingPage } from './pages/NrbBankingPage';
@@ -96,32 +103,64 @@ const OPTIONAL_GOOGLE_FONT_SPECS: Record<string, string> = {
   'Source Serif 4': 'Source+Serif+4:wght@400;500;600;700',
 };
 
-function loadInitialPublicCache(): PortfolioSiteData | null {
+function loadInitialPublicCache(): PortfolioSiteData {
+  const fastPortrait = loadFastPortraitLocally();
   try {
     const cached = localStorage.getItem(PUBLIC_CACHE_KEY);
     if (cached) {
-      return normalizeSiteData(JSON.parse(cached));
+      const parsed = normalizeSiteData(JSON.parse(cached));
+      if (!parsed.portraitDataUrl && fastPortrait) {
+        return { ...parsed, portraitDataUrl: fastPortrait };
+      }
+      return parsed;
     }
   } catch {
     // Ignore cache read errors
   }
-  return null;
+  return fastPortrait ? { ...DEFAULT_SITE_DATA, portraitDataUrl: fastPortrait } : DEFAULT_SITE_DATA;
+}
+
+function stripLargeDataUrls(val: string): string {
+  return val && val.startsWith('data:') && val.length > 140000 ? '' : val;
 }
 
 function savePublicCache(data: PortfolioSiteData): void {
+  saveFastPortraitLocally(data.portraitDataUrl);
   try {
-    localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(data));
-  } catch {
-    try {
-      const trimmed: PortfolioSiteData = {
-        ...data,
-        cvDataUrl: null,
-        uploadedFiles: data.uploadedFiles.map((f) => ({ ...f, dataUrl: '' })),
-      };
-      localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(trimmed));
-    } catch {
-      // Ignore storage quota errors
+    const json = JSON.stringify(data);
+    if (json.length <= 2_500_000) {
+      localStorage.setItem(PUBLIC_CACHE_KEY, json);
+      return;
     }
+  } catch {
+    // Fall through to compact cache
+  }
+
+  try {
+    // Keep lightweight metadata, HTTPS URLs, and portrait; heavy data URLs stay in IndexedDB
+    const compact: PortfolioSiteData = {
+      ...data,
+      portraitDataUrl:
+        data.portraitDataUrl && data.portraitDataUrl.length <= 250000
+          ? data.portraitDataUrl
+          : null,
+      cvDataUrl: null,
+      uploadedFiles: data.uploadedFiles.map((f) => ({ ...f, dataUrl: '' })),
+      projects: data.projects.map((p) => ({
+        ...p,
+        imageUrl: stripLargeDataUrls(p.imageUrl),
+        galleryImages: Array.isArray(p.galleryImages)
+          ? p.galleryImages.map(stripLargeDataUrls).filter(Boolean)
+          : [],
+      })),
+      articles: data.articles.map((a) => ({
+        ...a,
+        imageUrl: stripLargeDataUrls(a.imageUrl),
+      })),
+    };
+    localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 
@@ -219,11 +258,11 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [siteData, setSiteData] = useState<PortfolioSiteData>(
-    () => loadInitialPublicCache() ?? DEFAULT_SITE_DATA
-  );
+  const [siteData, setSiteData] = useState<PortfolioSiteData>(() => loadInitialPublicCache());
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isOwner, setIsOwner] = useState<boolean>(false);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const authCheckSeqRef = useRef<number>(0);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [isPortraitLoading, setIsPortraitLoading] = useState<boolean>(false);
 
@@ -243,8 +282,24 @@ export default function App() {
     mediaCacheRef.current = initialMap;
   }
   const mediaCache = mediaCacheRef.current;
+  const rawCloudSiteRef = useRef<PortfolioSiteData | null>(null);
   const cloudDocExistsRef = useRef<boolean | null>(null);
   const seededLegacyRef = useRef<boolean>(false);
+
+  // Warm mediaCache from IndexedDB within ~5ms at startup so previously seen images appear instantly
+  useEffect(() => {
+    let active = true;
+    void warmMediaCacheFromIndexedDb(mediaCache).then((count) => {
+      if (!active || count === 0) return;
+      if (rawCloudSiteRef.current) {
+        const snapshot = rawCloudSiteRef.current;
+        setSiteData((prev) => applyCachedMediaRefs(snapshot, mediaCache, prev));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [mediaCache]);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
@@ -270,30 +325,47 @@ export default function App() {
     onRemove?: () => void;
   } | null>(null);
 
-  const isOwner = authReady && isVerifiedOwnerUser(authUser);
-
   // Scroll to top cleanly when navigating between pages
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [location.pathname]);
 
-  // Listen to Firebase Auth state and enforce strict owner verification
+  // Listen to Firebase Auth state and enforce server-verified owner permissions
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user && !isVerifiedOwnerUser(user)) {
-        await signOut(auth);
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      const seq = ++authCheckSeqRef.current;
+      if (!user) {
+        if (!active) return;
         setAuthUser(null);
+        setIsOwner(false);
+        setStudioState((prev) => ({ ...prev, open: false }));
+        setQuickImageEditor(null);
         setAuthReady(true);
         return;
       }
-      setAuthUser(user);
-      if (!user) {
-        setStudioState((prev) => ({ ...prev, open: false }));
-        setQuickImageEditor(null);
-      }
-      setAuthReady(true);
+
+      void verifyOwnerAccess(user).then(async (authorized) => {
+        if (!active || seq !== authCheckSeqRef.current) return;
+        if (!authorized) {
+          await signOut(auth);
+          if (!active || seq !== authCheckSeqRef.current) return;
+          setAuthUser(null);
+          setIsOwner(false);
+          setStudioState((prev) => ({ ...prev, open: false }));
+          setQuickImageEditor(null);
+          setAuthReady(true);
+          return;
+        }
+        setAuthUser(user);
+        setIsOwner(true);
+        setAuthReady(true);
+      });
     });
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // Subscribe to primary site config & portrait document (portfolio_site/main)
@@ -307,6 +379,7 @@ export default function App() {
         if (snapshot.exists()) {
           cloudDocExistsRef.current = true;
           const normalized = normalizeSiteData(snapshot.data() as Partial<PortfolioSiteData>);
+          rawCloudSiteRef.current = normalized;
           const hasUnresolvedPortrait = Boolean(
             normalized.portraitDataUrl?.startsWith('media://')
           );
@@ -319,9 +392,11 @@ export default function App() {
             return immediate;
           });
 
+          // Tier 1: Hero portrait (1 doc, IndexedDB-backed)
           void resolvePortraitOnly(normalized.portraitDataUrl, mediaCache)
             .then((resolvedPortrait) => {
               setIsPortraitLoading(false);
+              saveFastPortraitLocally(resolvedPortrait);
               setSiteData((prev) => {
                 const updated = { ...prev, portraitDataUrl: resolvedPortrait };
                 savePublicCache(updated);
@@ -332,6 +407,29 @@ export default function App() {
               setIsPortraitLoading(false);
             });
 
+          // Tier 2: Visible cover images & article thumbnails BEFORE gallery images
+          void hydrateCoverImagesOnly(normalized, mediaCache)
+            .then((coversHydrated) => {
+              setIsPortraitLoading(false);
+              setSiteData((prev) => {
+                const merged: PortfolioSiteData = {
+                  ...coversHydrated,
+                  projects: coversHydrated.projects.map((proj, i) => ({
+                    ...proj,
+                    galleryImages: prev.projects[i]?.galleryImages || proj.galleryImages,
+                  })),
+                  cvDataUrl: prev.cvDataUrl,
+                  uploadedFiles: prev.uploadedFiles,
+                };
+                savePublicCache(merged);
+                return merged;
+              });
+            })
+            .catch(() => {
+              setIsPortraitLoading(false);
+            });
+
+          // Tier 3: Gallery images & custom pages in background
           void hydrateVisualMediaOnly(normalized, mediaCache)
             .then((visualHydrated) => {
               setIsPortraitLoading(false);
@@ -349,6 +447,7 @@ export default function App() {
               setIsPortraitLoading(false);
             });
 
+          // Tier 4: Heavy CV / Resource Vault PDFs last
           void hydrateSiteDataMedia(normalized, mediaCache)
             .then((hydrated) => {
               setIsPortraitLoading(false);
@@ -716,6 +815,7 @@ export default function App() {
                     persistData({ ...siteData, portraitDataUrl: null });
                   }}
                   onConfigureSocials={() => navigate('/admin/dashboard?tab=settings')}
+                  onConfigureInitiative={() => navigate('/admin/dashboard?tab=settings')}
                   onSelectProject={(project) => setSelectedProject(project)}
                 />
               }
@@ -749,6 +849,23 @@ export default function App() {
             />
 
             <Route
+              path="/learning"
+              element={
+                <LearningHubPage
+                  tracks={siteData.learningTracks}
+                  initiative={siteData.initiative}
+                  loksewaNotes={resolvedLoksewa}
+                  nrbNotes={resolvedNrb}
+                  articles={resolvedArticles}
+                  resources={resolvedResources}
+                  mcqs={resolvedMcqs}
+                  isOwner={isOwner}
+                  onManageLearning={() => navigate('/admin/dashboard?tab=loksewa')}
+                />
+              }
+            />
+
+            <Route
               path="/loksewa"
               element={
                 <LoksewaPage
@@ -775,6 +892,18 @@ export default function App() {
               element={
                 <PublicationsHubPage
                   mode="knowledge"
+                  articles={resolvedArticles}
+                  isOwner={isOwner}
+                  onManageArticles={() => navigate('/admin/dashboard?tab=articles')}
+                />
+              }
+            />
+
+            <Route
+              path="/insights"
+              element={
+                <PublicationsHubPage
+                  mode="insights"
                   articles={resolvedArticles}
                   isOwner={isOwner}
                   onManageArticles={() => navigate('/admin/dashboard?tab=articles')}
@@ -905,7 +1034,6 @@ export default function App() {
           socials={siteData.socials}
           customPages={siteData.customPages}
           isOwner={isOwner}
-          ownerEmail={authUser?.email || null}
           onConfigureSocials={() => navigate('/admin/dashboard?tab=settings')}
           onSignOutOwner={() => {
             void handleSignOutOwner();

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { Lock, ShieldCheck } from 'lucide-react';
-import { OWNER_EMAIL, auth, googleProvider, isVerifiedOwnerUser } from '../firebase';
+import { auth, googleProvider, verifyOwnerAccess } from '../firebase';
 import { usePageSeo } from '../utils/seo';
 
 interface AdminLoginPageProps {
@@ -31,11 +31,10 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
     setLoading(true);
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      if (!isVerifiedOwnerUser(result.user)) {
+      const authorized = await verifyOwnerAccess(result.user);
+      if (!authorized) {
         await signOut(auth);
-        setError(
-          `Access denied. Only verified owner account (${OWNER_EMAIL}) is authorized.`
-        );
+        setError('Access denied. This Google account is not authorized to administer this site.');
         return;
       }
       navigate('/admin/dashboard', { replace: true });
@@ -70,7 +69,7 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
 
         <div className="p-3.5 rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5 text-xs text-[#687386] dark:text-slate-400">
           <ShieldCheck className="w-4 h-4 text-[var(--brand-accent)] shrink-0" aria-hidden="true" />
-          <span>Authorized Owner: {OWNER_EMAIL}</span>
+          <span>Restricted to verified site administrator Google authentication</span>
         </div>
 
         {error && (
