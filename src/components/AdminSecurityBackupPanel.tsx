@@ -5,6 +5,7 @@ import {
   Download,
   FileCheck2,
   HardDriveDownload,
+  Info,
   Lock,
   ShieldAlert,
   ShieldCheck,
@@ -39,7 +40,7 @@ import {
 } from '../utils/securityGuards';
 
 interface AdminSecurityBackupPanelProps {
-  ownerUid: string;
+  ownerUid: string | null;
   siteData: PortfolioSiteData;
   projects: PortfolioProject[];
   articles: CmsArticle[];
@@ -53,6 +54,18 @@ interface AdminSecurityBackupPanelProps {
 }
 
 type HealthStatus = 'PASS' | 'WARNING' | 'FAILED' | 'NOT CONFIGURED';
+
+interface LastExportStatus {
+  status: 'SUCCESS' | 'ERROR';
+  createdAt: string;
+  fileName: string;
+  bytes: number;
+  totalRecords: number;
+  checksumPrefix: string;
+  includesMediaAssets: boolean;
+  includesContactPii: boolean;
+  message: string;
+}
 
 function StatusBadge({ status }: { status: HealthStatus }) {
   if (status === 'PASS') {
@@ -87,6 +100,20 @@ function StatusBadge({ status }: { status: HealthStatus }) {
   );
 }
 
+function formatReadableTimestamp(iso: string): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso.slice(0, 19).replace('T', ' ');
+  return parsed.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
 export function AdminSecurityBackupPanel({
   ownerUid,
   siteData,
@@ -106,12 +133,32 @@ export function AdminSecurityBackupPanel({
   const [busyExport, setBusyExport] = useState(false);
   const [busyRestore, setBusyRestore] = useState(false);
   const [dryRunReport, setDryRunReport] = useState<DryRunRestoreReport | null>(null);
+  const [verifiedFileBytes, setVerifiedFileBytes] = useState<number>(0);
+  const [verifiedFileName, setVerifiedFileName] = useState<string>('');
+  const [acknowledgeOverwrite, setAcknowledgeOverwrite] = useState(false);
   const [confirmRestoreText, setConfirmRestoreText] = useState('');
   const [historyLog, setHistoryLog] = useState<BackupHistoryEntry[]>(() =>
     getBackupHistoryLog()
   );
   const [auditEntries, setAuditEntries] = useState<AdminAuditEntry[]>(() =>
     getAdminAuditEntries()
+  );
+
+  const initialExportEntry = historyLog.find((h) => h.type === 'manual_export');
+  const [lastExportStatus, setLastExportStatus] = useState<LastExportStatus | null>(() =>
+    initialExportEntry
+      ? {
+          status: initialExportEntry.status === 'PASS' ? 'SUCCESS' : 'ERROR',
+          createdAt: initialExportEntry.createdAt,
+          fileName: `rishiramthapa-cms-backup-${initialExportEntry.createdAt.slice(0, 10)}.json`,
+          bytes: initialExportEntry.bytes,
+          totalRecords: initialExportEntry.totalRecords,
+          checksumPrefix: initialExportEntry.checksumPrefix,
+          includesMediaAssets: true,
+          includesContactPii: false,
+          message: initialExportEntry.note,
+        }
+      : null
   );
 
   const posture = getFirebaseSecurityPosture(auth.currentUser);
@@ -171,7 +218,7 @@ export function AdminSecurityBackupPanel({
     },
   ];
 
-  const handleExportFullBackup = async () => {
+  const handleDownloadBackupJson = async () => {
     setBusyExport(true);
     try {
       const { bundle, serialized, bytes } = await createSiteBackupBundle({
@@ -188,11 +235,12 @@ export function AdminSecurityBackupPanel({
         includeMediaAssets: includeMedia,
       });
 
+      const fileName = `rishiramthapa-cms-backup-${bundle.createdAt.slice(0, 10)}.json`;
       const blob = new Blob([serialized], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `rishiramthapa-backup-${bundle.createdAt.slice(0, 10)}.json`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -208,6 +256,19 @@ export function AdminSecurityBackupPanel({
         bundle.recordCounts.mcqs +
         bundle.recordCounts.contact_messages;
 
+      const statusMsg = `Exported ${totalRecords} CMS records (${formatFileSize(bytes)}, SHA-256 verified)`;
+      setLastExportStatus({
+        status: 'SUCCESS',
+        createdAt: bundle.createdAt,
+        fileName,
+        bytes,
+        totalRecords,
+        checksumPrefix: bundle.checksumSha256.slice(0, 16),
+        includesMediaAssets: bundle.includesMediaAssets,
+        includesContactPii: bundle.includesContactPii,
+        message: statusMsg,
+      });
+
       setHistoryLog(
         appendBackupHistoryLog({
           type: 'manual_export',
@@ -216,15 +277,28 @@ export function AdminSecurityBackupPanel({
           totalRecords,
           bytes,
           checksumPrefix: bundle.checksumSha256.slice(0, 12),
-          note: `Full JSON snapshot (${formatFileSize(bytes)}, SHA-256 verified)`,
+          note: `${fileName} (${formatFileSize(bytes)})`,
         })
       );
       setAuditEntries(
-        appendAdminAuditEntry('Full Backup Exported', `${totalRecords} records`, 'PASS')
+        appendAdminAuditEntry('Database Backup Downloaded', `${totalRecords} records · ${formatFileSize(bytes)}`, 'PASS')
       );
-      onNotify(`Backup exported (${totalRecords} records, SHA-256 ${bundle.checksumSha256.slice(0, 12)}...).`);
+      onNotify(`Backup JSON downloaded (${formatFileSize(bytes)}, ${totalRecords} records).`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Backup export failed.');
+      const errorText = err instanceof Error ? err.message : 'Backup export failed.';
+      setLastExportStatus({
+        status: 'ERROR',
+        createdAt: new Date().toISOString(),
+        fileName: '—',
+        bytes: 0,
+        totalRecords: 0,
+        checksumPrefix: '—',
+        includesMediaAssets: includeMedia,
+        includesContactPii: includeContactPii,
+        message: errorText,
+      });
+      setAuditEntries(appendAdminAuditEntry('Database Backup Failed', errorText, 'FAILED'));
+      onNotify(errorText);
     } finally {
       setBusyExport(false);
     }
@@ -232,6 +306,8 @@ export function AdminSecurityBackupPanel({
 
   const handleRunLiveSelfTest = async () => {
     setBusyRestore(true);
+    setAcknowledgeOverwrite(false);
+    setConfirmRestoreText('');
     try {
       const { bundle, bytes } = await createSiteBackupBundle({
         siteData,
@@ -244,10 +320,12 @@ export function AdminSecurityBackupPanel({
         messages,
         mediaCache,
         includeContactPii: false,
-        includeMediaAssets: true,
+        includeMediaAssets: includeMedia,
       });
       const report = await validateAndDryRunRestore(JSON.stringify(bundle));
       setDryRunReport(report);
+      setVerifiedFileBytes(bytes);
+      setVerifiedFileName('In-Memory Snapshot Verification');
 
       const totalRecords =
         1 +
@@ -267,13 +345,13 @@ export function AdminSecurityBackupPanel({
           bytes,
           checksumPrefix: report.computedChecksum.slice(0, 12),
           note: report.ok
-            ? 'In-memory sandbox restoration dry-run verified 100% of records & checksums.'
-            : report.errors[0] || 'Sandbox dry-run detected schema errors.',
+            ? `Snapshot verification passed (${formatFileSize(bytes)}, SHA-256 match).`
+            : report.errors[0] || 'Backup verification detected schema errors.',
         })
       );
       setAuditEntries(
         appendAdminAuditEntry(
-          'Sandbox Restore Test',
+          'Backup Snapshot Verified',
           `${totalRecords} records validated`,
           report.ok ? 'PASS' : 'FAILED'
         )
@@ -287,11 +365,15 @@ export function AdminSecurityBackupPanel({
     const file = e.target.files?.[0];
     if (!file) return;
     setBusyRestore(true);
+    setAcknowledgeOverwrite(false);
     setConfirmRestoreText('');
     try {
       const text = await file.text();
       const report = await validateAndDryRunRestore(text);
       setDryRunReport(report);
+      setVerifiedFileBytes(file.size);
+      setVerifiedFileName(file.name);
+
       const totalRecords =
         1 +
         report.recordCounts.projects +
@@ -310,8 +392,8 @@ export function AdminSecurityBackupPanel({
           bytes: file.size,
           checksumPrefix: report.computedChecksum.slice(0, 12) || 'invalid',
           note: report.ok
-            ? `Uploaded "${file.name}" passed SHA-256 & Firestore schema dry-run.`
-            : report.errors[0] || 'Uploaded backup failed dry-run verification.',
+            ? `File "${file.name}" (${formatFileSize(file.size)}) passed SHA-256 & schema check.`
+            : report.errors[0] || 'Uploaded backup failed verification.',
         })
       );
     } finally {
@@ -321,7 +403,15 @@ export function AdminSecurityBackupPanel({
   };
 
   const handleApplyVerifiedRestore = async () => {
-    if (!dryRunReport?.ok || !dryRunReport.bundle || confirmRestoreText !== 'RESTORE') return;
+    if (
+      !ownerUid ||
+      !dryRunReport?.ok ||
+      !dryRunReport.bundle ||
+      !acknowledgeOverwrite ||
+      confirmRestoreText !== 'RESTORE'
+    ) {
+      return;
+    }
     setBusyRestore(true);
     try {
       const res = await restoreNonPiiBackupToFirestore(
@@ -335,163 +425,137 @@ export function AdminSecurityBackupPanel({
           status: 'PASS',
           createdAt: new Date().toISOString(),
           totalRecords: res.restoredRecords,
-          bytes: 0,
+          bytes: verifiedFileBytes,
           checksumPrefix: dryRunReport.computedChecksum.slice(0, 12),
           note: `Restored ${res.restoredRecords} verified CMS records to Firestore.`,
         })
       );
       setAuditEntries(
-        appendAdminAuditEntry('Live Backup Restored', `${res.restoredRecords} records`, 'PASS')
+        appendAdminAuditEntry('Live CMS Restored', `${res.restoredRecords} records`, 'PASS')
       );
+      setAcknowledgeOverwrite(false);
       setConfirmRestoreText('');
-      onNotify(`Successfully restored ${res.restoredRecords} verified records from backup.`);
+      onNotify(`Successfully restored ${res.restoredRecords} verified CMS records from backup.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Restore failed.');
+      const msg = err instanceof Error ? err.message : 'Restore failed.';
+      setAuditEntries(appendAdminAuditEntry('Live CMS Restore Failed', msg, 'FAILED'));
+      onNotify(msg);
     } finally {
       setBusyRestore(false);
     }
   };
 
-  const latestBackup = historyLog.find((h) => h.type === 'manual_export');
-
   return (
     <div className="space-y-8">
-      {/* Top Health & Backup Summary Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div
-          style={{ borderRadius: 'var(--radius-card)' }}
-          className="p-5 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-1.5"
-        >
-          <div className="text-xs text-[#687386] dark:text-slate-400">Firebase Project</div>
-          <div className="text-sm font-bold text-[var(--brand-primary)] dark:text-white font-mono truncate">
-            {posture.projectId}
-          </div>
-          <div className="text-[11px] text-[#687386] dark:text-slate-400 truncate">
-            DB: {posture.databaseId}
-          </div>
-        </div>
-
-        <div
-          style={{ borderRadius: 'var(--radius-card)' }}
-          className="p-5 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-1.5"
-        >
-          <div className="text-xs text-[#687386] dark:text-slate-400">Owner MFA Factor</div>
-          <div className="pt-0.5">
-            <StatusBadge status={posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING'} />
-          </div>
-          <div className="text-[11px] text-[#687386] dark:text-slate-400">
-            Last sign-in: {posture.lastSignInTime ? posture.lastSignInTime.slice(0, 16) : 'Verified'}
-          </div>
-        </div>
-
-        <div
-          style={{ borderRadius: 'var(--radius-card)' }}
-          className="p-5 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-1.5"
-        >
-          <div className="text-xs text-[#687386] dark:text-slate-400">Last Manual Backup</div>
-          <div className="text-sm font-bold text-[var(--brand-primary)] dark:text-white tabular-nums">
-            {latestBackup ? latestBackup.createdAt.slice(0, 16).replace('T', ' ') : 'Not Exported Yet'}
-          </div>
-          <div className="text-[11px] text-[var(--brand-accent)] tabular-nums">
-            {latestBackup
-              ? `${latestBackup.totalRecords} records · SHA ${latestBackup.checksumPrefix}`
-              : 'Click Export Full Backup below'}
-          </div>
-        </div>
-
-        <div
-          style={{ borderRadius: 'var(--radius-card)' }}
-          className="p-5 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-1.5"
-        >
-          <div className="text-xs text-[#687386] dark:text-slate-400">Scheduled GCS Exports</div>
-          <div className="pt-0.5">
-            <StatusBadge status="NOT CONFIGURED" />
-          </div>
-          <div className="text-[11px] text-[#687386] dark:text-slate-400">
-            Requires Blaze billing authorization
-          </div>
-        </div>
-      </div>
-
-      {/* System Security Checklist Table */}
+      {/* Honest Export Scope Notice */}
       <div
         style={{ borderRadius: 'var(--radius-card)' }}
-        className="bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 overflow-hidden"
+        className="p-5 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 flex items-start gap-3.5"
       >
-        <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
-              Security Posture &amp; Infrastructure Health
-            </h2>
+        <Info className="w-5 h-5 text-[var(--brand-accent)] shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="space-y-1 text-xs">
+          <div className="font-bold text-[var(--brand-primary)] dark:text-white">
+            Selected CMS Collections JSON Export (Not a Full Native Firestore Backup)
           </div>
-          <span className="text-xs font-mono text-[#687386] dark:text-slate-400">
-            Live Diagnostics
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-[var(--surface-soft)] dark:bg-[#071021] text-[#687386] dark:text-slate-400">
-                <th className="py-3 px-6 font-semibold">Security Control</th>
-                <th className="py-3 px-4 font-semibold whitespace-nowrap">Status</th>
-                <th className="py-3 px-6 font-semibold">Verified Details</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-              {securityChecks.map((row) => (
-                <tr key={row.check}>
-                  <td className="py-3.5 px-6 font-semibold text-[var(--brand-primary)] dark:text-white whitespace-nowrap">
-                    {row.check}
-                  </td>
-                  <td className="py-3.5 px-4 whitespace-nowrap">
-                    <StatusBadge status={row.status} />
-                  </td>
-                  <td className="py-3.5 px-6 text-[#687386] dark:text-slate-300 leading-relaxed">
-                    {row.detail}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <p className="text-[#687386] dark:text-slate-300 leading-relaxed">
+            Exports your website content collections (Site Config, Portfolio Projects, Articles &amp; Hub, Loksewa Notes, NRB &amp; Banking Notes, Study Resources, and MCQ Bank) from your verified Admin session. It is <strong>not</strong> a complete Google Cloud Firestore export (<code className="font-mono">gcloud firestore export</code>) and never exports Firebase Auth user accounts, passwords, API keys, or private credentials.
+          </p>
         </div>
       </div>
 
-      {/* Backup Export & Sandbox Restoration Grid */}
+      {/* Primary Backup Export & Verification Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Export Full Snapshot */}
+        {/* Card 1: Download Database Backup (JSON) */}
         <div
           style={{ borderRadius: 'var(--radius-card)' }}
-          className="lg:col-span-6 p-6 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-4"
+          className="lg:col-span-6 p-6 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-5"
         >
-          <div className="flex items-center gap-2">
-            <HardDriveDownload className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
-              Verified JSON Snapshot Export
-            </h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HardDriveDownload className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
+              <h2 className="text-base font-bold text-[var(--brand-primary)] dark:text-white">
+                Export Website Database Backup
+              </h2>
+            </div>
+            <span className="text-[11px] font-mono text-[#687386] dark:text-slate-400">
+              JSON · SHA-256
+            </span>
           </div>
-          <p className="text-xs text-[#687386] dark:text-slate-300 leading-relaxed">
-            Exports your site configuration, portfolio projects, articles, Loksewa notes, NRB guides, study resources, and MCQ bank into a SHA-256 verified recovery bundle. Store off-site (encrypted drive or private repo).
-          </p>
 
-          <div className="space-y-2 text-xs">
-            <label className="flex items-center gap-2 cursor-pointer text-[var(--brand-primary)] dark:text-slate-200">
-              <input
-                type="checkbox"
-                checked={includeMedia}
-                onChange={(e) => setIncludeMedia(e.target.checked)}
-              />
-              <span>Include cached visual media assets ({mediaCache.size} items)</span>
+          {/* Included Website Collections Summary */}
+          <div className="p-3.5 rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200/80 dark:border-slate-800 space-y-2 text-xs">
+            <div className="font-semibold text-[var(--brand-primary)] dark:text-white">
+              Included Website Content Collections
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-[#687386] dark:text-slate-300 tabular-nums">
+              <div>Site Config: 1 doc</div>
+              <div>Portfolio Projects: {projects.length}</div>
+              <div>Articles &amp; Hub: {articles.length}</div>
+              <div>Loksewa Notes: {loksewaNotes.length}</div>
+              <div>NRB &amp; Banking: {nrbNotes.length}</div>
+              <div>Study Resources: {resources.length}</div>
+              <div>MCQ Questions: {mcqs.length}</div>
+              <div className="font-semibold text-emerald-700 dark:text-emerald-400">
+                Credentials / UIDs: Excluded
+              </div>
+            </div>
+          </div>
+
+          {/* Explicit Media & Private Contact Messages Inclusion Status */}
+          <div className="space-y-3 text-xs">
+            <label className="flex items-start justify-between gap-3 p-3 rounded-md border border-slate-200/80 dark:border-slate-800 cursor-pointer">
+              <span className="flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={includeMedia}
+                  onChange={(e) => setIncludeMedia(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block font-semibold text-[var(--brand-primary)] dark:text-white">
+                    Cached Uploaded Media Assets
+                  </span>
+                  <span className="block text-[11px] text-[#687386] dark:text-slate-400">
+                    Embeds {mediaCache.size} cached image/document data URLs. External Behance CDN URLs remain links.
+                  </span>
+                </span>
+              </span>
+              <span
+                className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                  includeMedia
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {includeMedia ? 'Included' : 'Excluded'}
+              </span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer text-[#687386] dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={includeContactPii}
-                onChange={(e) => setIncludeContactPii(e.target.checked)}
-              />
-              <span>
-                Include private contact messages PII ({messages.length} records — keep offline encrypted)
+
+            <label className="flex items-start justify-between gap-3 p-3 rounded-md border border-slate-200/80 dark:border-slate-800 cursor-pointer">
+              <span className="flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={includeContactPii}
+                  onChange={(e) => setIncludeContactPii(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block font-semibold text-[var(--brand-primary)] dark:text-white">
+                    Private Contact Messages ({messages.length} inquiries)
+                  </span>
+                  <span className="block text-[11px] text-[#687386] dark:text-slate-400">
+                    Excluded by default to protect visitor email &amp; message PII. Store offline encrypted if included.
+                  </span>
+                </span>
+              </span>
+              <span
+                className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                  includeContactPii
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {includeContactPii ? 'Included (PII)' : 'Excluded'}
               </span>
             </label>
           </div>
@@ -499,27 +563,69 @@ export function AdminSecurityBackupPanel({
           <button
             type="button"
             disabled={busyExport}
-            onClick={() => void handleExportFullBackup()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-md hover:opacity-95 disabled:opacity-60"
+            onClick={() => void handleDownloadBackupJson()}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-md hover:opacity-95 disabled:opacity-60"
           >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{busyExport ? 'Building Checksum Bundle...' : 'Export Full Verified Backup'}</span>
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>
+              {busyExport ? 'Generating Backup JSON...' : 'Download Database Backup (JSON)'}
+            </span>
           </button>
+
+          {/* Creation Date, File Size & Success/Error Status */}
+          {lastExportStatus && (
+            <div
+              className={`p-4 rounded-md border text-xs space-y-2 ${
+                lastExportStatus.status === 'SUCCESS'
+                  ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900'
+                  : 'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[var(--brand-primary)] dark:text-white">
+                  Latest Backup Status
+                </span>
+                <StatusBadge status={lastExportStatus.status === 'SUCCESS' ? 'PASS' : 'FAILED'} />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-[#687386] dark:text-slate-300">
+                <div>
+                  <strong>Created:</strong> {formatReadableTimestamp(lastExportStatus.createdAt)}
+                </div>
+                <div>
+                  <strong>File Size:</strong>{' '}
+                  {lastExportStatus.bytes > 0
+                    ? `${formatFileSize(lastExportStatus.bytes)} (${lastExportStatus.bytes.toLocaleString()} bytes)`
+                    : '—'}
+                </div>
+                <div className="truncate">
+                  <strong>File:</strong> <code className="font-mono">{lastExportStatus.fileName}</code>
+                </div>
+                <div>
+                  <strong>SHA-256:</strong>{' '}
+                  <code className="font-mono">{lastExportStatus.checksumPrefix}…</code>
+                </div>
+              </div>
+              <div className="text-[11px] text-[#687386] dark:text-slate-300">
+                {lastExportStatus.message}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Sandbox Restoration & Integrity Test */}
+        {/* Card 2: Backup Verification & Safe Manual Restore */}
         <div
           style={{ borderRadius: 'var(--radius-card)' }}
-          className="lg:col-span-6 p-6 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-4"
+          className="lg:col-span-6 p-6 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-5"
         >
           <div className="flex items-center gap-2">
             <FileCheck2 className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
-              Sandbox Restoration &amp; Checksum Test
+            <h2 className="text-base font-bold text-[var(--brand-primary)] dark:text-white">
+              Verify Backup &amp; Controlled Restore
             </h2>
           </div>
+
           <p className="text-xs text-[#687386] dark:text-slate-300 leading-relaxed">
-            Runs a non-destructive dry-run restoration against your backup payload — validating the SHA-256 digest and Firestore schema boundaries before any live write occurs.
+            Verify that your downloaded <code className="font-mono">.json</code> backup is valid, uncorrupted, and matches Firestore schemas without modifying production data. Live restore remains locked until verification passes and you confirm explicitly.
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -527,10 +633,10 @@ export function AdminSecurityBackupPanel({
               type="button"
               disabled={busyRestore}
               onClick={() => void handleRunLiveSelfTest()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)] rounded-md hover:opacity-95 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)] rounded-md hover:opacity-95 disabled:opacity-60"
             >
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Run Isolated Dry-Run Test</span>
+              <span>Verify Current Backup Integrity</span>
             </button>
 
             <input
@@ -544,55 +650,91 @@ export function AdminSecurityBackupPanel({
               type="button"
               disabled={busyRestore}
               onClick={() => restoreFileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-md hover:border-[var(--brand-accent)]"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-md hover:border-[var(--brand-accent)]"
             >
               <Upload className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
-              <span>Test Backup File (.json)</span>
+              <span>Verify Backup File (.json)</span>
             </button>
           </div>
 
           {dryRunReport && (
             <div className="p-4 rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-[var(--brand-primary)] dark:text-white">
-                  Dry-Run Result
+                <span className="font-bold text-[var(--brand-primary)] dark:text-white truncate">
+                  Verification Result: {verifiedFileName}
                 </span>
                 <StatusBadge status={dryRunReport.ok ? 'PASS' : 'FAILED'} />
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-[11px] text-[#687386] dark:text-slate-300">
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-[#687386] dark:text-slate-300 tabular-nums">
+                <div>Created: {dryRunReport.createdAt ? formatReadableTimestamp(dryRunReport.createdAt) : '—'}</div>
+                <div>Size: {verifiedFileBytes > 0 ? formatFileSize(verifiedFileBytes) : '—'}</div>
+                <div>SHA-256: {dryRunReport.checksumValid ? 'MATCH' : 'MISMATCH'}</div>
                 <div>Projects: {dryRunReport.recordCounts.projects}</div>
                 <div>Articles: {dryRunReport.recordCounts.articles}</div>
                 <div>Loksewa: {dryRunReport.recordCounts.loksewa_notes}</div>
                 <div>NRB: {dryRunReport.recordCounts.nrb_notes}</div>
                 <div>Resources: {dryRunReport.recordCounts.resources}</div>
                 <div>MCQs: {dryRunReport.recordCounts.mcqs}</div>
-                <div>Media: {dryRunReport.recordCounts.mediaAssets}</div>
-                <div>SHA: {dryRunReport.checksumValid ? 'MATCH' : 'MISMATCH'}</div>
+                <div>Media: {dryRunReport.includesMediaAssets ? `Included (${dryRunReport.recordCounts.mediaAssets})` : 'Excluded'}</div>
+                <div>Contact PII: {dryRunReport.includesContactPii ? `Included (${dryRunReport.recordCounts.contact_messages})` : 'Excluded'}</div>
               </div>
+
+              {dryRunReport.warnings.length > 0 && (
+                <ul className="text-amber-700 dark:text-amber-400 text-[11px] space-y-1">
+                  {dryRunReport.warnings.map((w, i) => (
+                    <li key={i}>• {w}</li>
+                  ))}
+                </ul>
+              )}
+
               {dryRunReport.errors.length > 0 && (
-                <ul className="text-rose-600 dark:text-rose-400 space-y-1">
+                <ul className="text-rose-600 dark:text-rose-400 text-[11px] space-y-1">
                   {dryRunReport.errors.map((err, i) => (
                     <li key={i}>• {err}</li>
                   ))}
                 </ul>
               )}
+
+              {/* Separate Multi-Step Confirmation Gate for Production Restore */}
               {dryRunReport.ok && (
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={confirmRestoreText}
-                    onChange={(e) => setConfirmRestoreText(e.target.value)}
-                    placeholder='Type RESTORE to overwrite live CMS'
-                    className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white dark:bg-[#0B1933] border border-slate-200 dark:border-slate-700 rounded"
-                  />
-                  <button
-                    type="button"
-                    disabled={busyRestore || confirmRestoreText !== 'RESTORE'}
-                    onClick={() => void handleApplyVerifiedRestore()}
-                    className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded disabled:opacity-40"
-                  >
-                    Restore Live CMS
-                  </button>
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+                    Manual Production Restore Gate (Requires Verification + Confirmation)
+                  </div>
+                  <label className="flex items-start gap-2 text-[11px] text-[#687386] dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acknowledgeOverwrite}
+                      onChange={(e) => setAcknowledgeOverwrite(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      I confirm I want to overwrite selected CMS collections (projects, articles, notes, resources, MCQs) in production Firestore. Private contact messages and auth accounts are never modified.
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={confirmRestoreText}
+                      onChange={(e) => setConfirmRestoreText(e.target.value)}
+                      placeholder="Type RESTORE to unlock"
+                      className="flex-1 min-w-[180px] px-3 py-1.5 text-xs bg-white dark:bg-[#0B1933] border border-slate-200 dark:border-slate-700 rounded"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        busyRestore ||
+                        !ownerUid ||
+                        !acknowledgeOverwrite ||
+                        confirmRestoreText !== 'RESTORE'
+                      }
+                      onClick={() => void handleApplyVerifiedRestore()}
+                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded disabled:opacity-40"
+                    >
+                      Restore Selected CMS Collections
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -600,18 +742,18 @@ export function AdminSecurityBackupPanel({
         </div>
       </div>
 
-      {/* Backup Execution Log & Session Security Audit */}
+      {/* Backup Execution Log & Admin Audit Trail */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div
           style={{ borderRadius: 'var(--radius-card)' }}
           className="p-6 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-3"
         >
           <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
-            Backup &amp; Restore Execution Log
+            Backup &amp; Verification Execution Log
           </h3>
           {historyLog.length === 0 ? (
             <p className="text-xs text-[#687386] dark:text-slate-400">
-              No backup or dry-run restore runs recorded in this browser yet.
+              No backup downloads or verification runs recorded in this browser yet.
             </p>
           ) : (
             <div className="divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
@@ -620,6 +762,7 @@ export function AdminSecurityBackupPanel({
                   <div className="min-w-0">
                     <div className="font-semibold text-[var(--brand-primary)] dark:text-white">
                       {item.type.replace(/_/g, ' ').toUpperCase()} · {item.totalRecords} records
+                      {item.bytes > 0 ? ` · ${formatFileSize(item.bytes)}` : ''}
                     </div>
                     <div className="text-[#687386] dark:text-slate-400 truncate">{item.note}</div>
                   </div>
@@ -666,6 +809,51 @@ export function AdminSecurityBackupPanel({
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* System Security Checklist Table */}
+      <div
+        style={{ borderRadius: 'var(--radius-card)' }}
+        className="bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 overflow-hidden"
+      >
+        <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[var(--brand-accent)]" aria-hidden="true" />
+            <h2 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+              Security Posture &amp; Infrastructure Health
+            </h2>
+          </div>
+          <span className="text-xs font-mono text-[#687386] dark:text-slate-400">
+            {posture.projectId}
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-[var(--surface-soft)] dark:bg-[#071021] text-[#687386] dark:text-slate-400">
+                <th className="py-3 px-6 font-semibold">Security Control</th>
+                <th className="py-3 px-4 font-semibold whitespace-nowrap">Status</th>
+                <th className="py-3 px-6 font-semibold">Verified Details</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+              {securityChecks.map((row) => (
+                <tr key={row.check}>
+                  <td className="py-3.5 px-6 font-semibold text-[var(--brand-primary)] dark:text-white whitespace-nowrap">
+                    {row.check}
+                  </td>
+                  <td className="py-3.5 px-4 whitespace-nowrap">
+                    <StatusBadge status={row.status} />
+                  </td>
+                  <td className="py-3.5 px-6 text-[#687386] dark:text-slate-300 leading-relaxed">
+                    {row.detail}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

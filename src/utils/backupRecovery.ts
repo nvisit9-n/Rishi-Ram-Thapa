@@ -34,11 +34,14 @@ export interface BackupPayloadContent {
 
 export interface SiteBackupBundle {
   backupVersion: number;
+  exportScope: 'selected_cms_collections';
+  exportScopeNote: string;
   createdAt: string;
   projectId: string;
-  databaseId: string;
   includesContactPii: boolean;
   includesMediaAssets: boolean;
+  includedCollections: string[];
+  excludedCollections: string[];
   recordCounts: {
     projects: number;
     articles: number;
@@ -60,6 +63,8 @@ export interface DryRunRestoreReport {
   computedChecksum: string;
   createdAt: string;
   projectId: string;
+  includesContactPii: boolean;
+  includesMediaAssets: boolean;
   recordCounts: SiteBackupBundle['recordCounts'];
   errors: string[];
   warnings: string[];
@@ -78,6 +83,22 @@ export interface BackupHistoryEntry {
 }
 
 const BACKUP_HISTORY_KEY = 'rishi_backup_history_v1';
+const SENSITIVE_KEYS = new Set(['ownerUid', 'uid', 'apiKey', 'authToken', 'refreshToken', 'password', 'secret']);
+
+function stripPrivateAuthFields<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripPrivateAuthFields(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEYS.has(k)) continue;
+      out[k] = stripPrivateAuthFields(v);
+    }
+    return out as T;
+  }
+  return value;
+}
 
 export async function computeSha256Hex(text: string): Promise<string> {
   if (typeof globalThis.crypto?.subtle?.digest === 'function') {
@@ -126,15 +147,15 @@ export async function createSiteBackupBundle(input: {
   }
 
   const payload: BackupPayloadContent = {
-    siteData: input.siteData,
+    siteData: stripPrivateAuthFields(input.siteData),
     collections: {
-      projects: input.projects,
-      articles: input.articles,
-      loksewa_notes: input.loksewaNotes,
-      nrb_notes: input.nrbNotes,
-      resources: input.resources,
-      mcqs: input.mcqs,
-      ...(includeContactPii ? { contact_messages: input.messages } : {}),
+      projects: stripPrivateAuthFields(input.projects),
+      articles: stripPrivateAuthFields(input.articles),
+      loksewa_notes: stripPrivateAuthFields(input.loksewaNotes),
+      nrb_notes: stripPrivateAuthFields(input.nrbNotes),
+      resources: stripPrivateAuthFields(input.resources),
+      mcqs: stripPrivateAuthFields(input.mcqs),
+      ...(includeContactPii ? { contact_messages: stripPrivateAuthFields(input.messages) } : {}),
     },
     mediaAssets,
   };
@@ -142,13 +163,36 @@ export async function createSiteBackupBundle(input: {
   const canonicalPayloadJson = JSON.stringify(payload);
   const checksumSha256 = await computeSha256Hex(canonicalPayloadJson);
 
+  const includedCollections = [
+    'portfolio_site/main',
+    'projects',
+    'articles',
+    'loksewa_notes',
+    'nrb_notes',
+    'resources',
+    'mcqs',
+    ...(includeMediaAssets ? ['cached_media_assets'] : []),
+    ...(includeContactPii ? ['contact_messages'] : []),
+  ];
+
+  const excludedCollections = [
+    ...(!includeContactPii ? ['contact_messages (private visitor PII excluded)'] : []),
+    ...(!includeMediaAssets ? ['cached_media_assets (excluded)'] : []),
+    'firebase_auth_accounts_and_credentials (never exported)',
+    'uncached_raw_firestore_media_docs_or_system_metadata',
+  ];
+
   const bundle: SiteBackupBundle = {
     backupVersion: 1,
+    exportScope: 'selected_cms_collections',
+    exportScopeNote:
+      'Selected CMS JSON export of website content collections. Does not include Firebase Auth accounts, private credentials, or a full native GCP Firestore snapshot.',
     createdAt: new Date().toISOString(),
     projectId: firebaseConfig.projectId,
-    databaseId: firebaseConfig.firestoreDatabaseId,
     includesContactPii: includeContactPii,
     includesMediaAssets: includeMediaAssets,
+    includedCollections,
+    excludedCollections,
     recordCounts: {
       projects: input.projects.length,
       articles: input.articles.length,
@@ -196,6 +240,8 @@ export async function validateAndDryRunRestore(
       computedChecksum: '',
       createdAt: '',
       projectId: '',
+      includesContactPii: false,
+      includesMediaAssets: false,
       recordCounts: {
         projects: 0,
         articles: 0,
@@ -220,6 +266,8 @@ export async function validateAndDryRunRestore(
       computedChecksum: '',
       createdAt: parsed?.createdAt || '',
       projectId: parsed?.projectId || '',
+      includesContactPii: false,
+      includesMediaAssets: false,
       recordCounts: {
         projects: 0,
         articles: 0,
@@ -350,6 +398,8 @@ export async function validateAndDryRunRestore(
     computedChecksum,
     createdAt: parsed.createdAt,
     projectId: parsed.projectId,
+    includesContactPii: Boolean(parsed.includesContactPii || (collections?.contact_messages?.length || 0) > 0),
+    includesMediaAssets: Boolean(parsed.includesMediaAssets || (mediaAssets ? Object.keys(mediaAssets).length > 0 : false)),
     recordCounts,
     errors,
     warnings,

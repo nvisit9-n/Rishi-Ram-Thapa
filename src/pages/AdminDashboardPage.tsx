@@ -7,6 +7,7 @@ import {
   Check,
   Database,
   FileText,
+  HardDriveDownload,
   HelpCircle,
   Landmark,
   LayoutDashboard,
@@ -14,7 +15,6 @@ import {
   Pencil,
   Plus,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -75,7 +75,7 @@ import { AdminSecurityBackupPanel } from '../components/AdminSecurityBackupPanel
 export type AdminTabKey =
   | 'overview'
   | 'analytics'
-  | 'security'
+  | 'backup'
   | 'articles'
   | 'loksewa'
   | 'nrb'
@@ -108,19 +108,29 @@ interface AdminDashboardPageProps {
   }) => void;
 }
 
-const TABS: { key: AdminTabKey; label: string; icon: typeof LayoutDashboard }[] = [
-  { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { key: 'analytics', label: 'Visitor Analytics', icon: BarChart3 },
-  { key: 'security', label: 'Security & Backups', icon: ShieldCheck },
-  { key: 'articles', label: 'Articles & Hub', icon: BookOpen },
-  { key: 'loksewa', label: 'Loksewa Notes', icon: FileText },
-  { key: 'nrb', label: 'NRB & Banking', icon: Landmark },
-  { key: 'portfolio', label: 'Portfolio', icon: Briefcase },
-  { key: 'resources', label: 'Resources', icon: Upload },
-  { key: 'mcqs', label: 'MCQ Bank', icon: HelpCircle },
-  { key: 'messages', label: 'Messages', icon: Mail },
-  { key: 'settings', label: 'Site Settings', icon: Settings },
+const TABS: {
+  key: AdminTabKey;
+  label: string;
+  group: 'Workspace' | 'Content' | 'System';
+  icon: typeof LayoutDashboard;
+}[] = [
+  { key: 'overview', label: 'Overview', group: 'Workspace', icon: LayoutDashboard },
+  { key: 'articles', label: 'Articles & Hub', group: 'Content', icon: BookOpen },
+  { key: 'loksewa', label: 'Loksewa Notes', group: 'Content', icon: FileText },
+  { key: 'nrb', label: 'NRB & Banking', group: 'Content', icon: Landmark },
+  { key: 'portfolio', label: 'Portfolio', group: 'Content', icon: Briefcase },
+  { key: 'resources', label: 'Resources', group: 'Content', icon: Upload },
+  { key: 'mcqs', label: 'MCQ Bank', group: 'Content', icon: HelpCircle },
+  { key: 'messages', label: 'Messages', group: 'Workspace', icon: Mail },
+  { key: 'analytics', label: 'Visitor Analytics', group: 'System', icon: BarChart3 },
+  { key: 'backup', label: 'Backup & Restore', group: 'System', icon: HardDriveDownload },
+  { key: 'settings', label: 'Site Settings', group: 'System', icon: Settings },
 ];
+
+function resolveAdminTab(rawTab: string | null): AdminTabKey {
+  if (rawTab === 'security') return 'backup';
+  return TABS.some((t) => t.key === rawTab) ? (rawTab as AdminTabKey) : 'overview';
+}
 
 export function AdminDashboardPage({
   isOwner,
@@ -147,10 +157,8 @@ export function AdminDashboardPage({
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = (searchParams.get('tab') as AdminTabKey) || 'overview';
-  const [activeTab, setActiveTab] = useState<AdminTabKey>(
-    TABS.some((t) => t.key === initialTab) ? initialTab : 'overview'
-  );
+  const initialTab = resolveAdminTab(searchParams.get('tab'));
+  const [activeTab, setActiveTab] = useState<AdminTabKey>(initialTab);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -159,6 +167,11 @@ export function AdminDashboardPage({
     setActiveTab(tab);
     setSearchParams({ tab });
   };
+
+  useEffect(() => {
+    const resolved = resolveAdminTab(searchParams.get('tab'));
+    setActiveTab(resolved);
+  }, [searchParams]);
 
   // --- Article Form State ---
   const [editingArticleId, setEditingArticleId] = useState<string | null>(null);
@@ -686,8 +699,8 @@ export function AdminDashboardPage({
           </div>
         )}
 
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
+        {/* Mobile Navigation Tabs (< lg) */}
+        <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-2">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const badgeCount = tab.key === 'messages' ? unreadMessagesCount : 0;
@@ -714,6 +727,50 @@ export function AdminDashboardPage({
           })}
         </div>
 
+        {/* Desktop Sidebar + Workspace Grid */}
+        <div className="lg:grid lg:grid-cols-[240px_1fr] lg:gap-8 lg:items-start">
+          <aside
+            aria-label="Admin Sidebar Navigation"
+            style={{ borderRadius: 'var(--radius-card)' }}
+            className="hidden lg:block sticky top-24 p-3 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-4"
+          >
+            {(['Workspace', 'Content', 'System'] as const).map((groupName) => (
+              <div key={groupName} className="space-y-1">
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#687386] dark:text-slate-400">
+                  {groupName}
+                </div>
+                {TABS.filter((t) => t.group === groupName).map((tab) => {
+                  const Icon = tab.icon;
+                  const badgeCount = tab.key === 'messages' ? unreadMessagesCount : 0;
+                  const isActive = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => switchTab(tab.key)}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold rounded-md text-left transition-colors ${
+                        isActive
+                          ? 'bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)] text-white'
+                          : 'text-[#687386] dark:text-slate-300 hover:bg-[var(--surface-soft)] dark:hover:bg-[#071021] hover:text-[var(--brand-primary)] dark:hover:text-white'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{tab.label}</span>
+                      </span>
+                      {badgeCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] tabular-nums shrink-0">
+                          {badgeCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </aside>
+
+          <div className="min-w-0 space-y-6">
         {/* TAB: OVERVIEW */}
         {activeTab === 'overview' && (
           <div className="space-y-6">
@@ -726,7 +783,7 @@ export function AdminDashboardPage({
                 { label: 'Study Resources', val: resources.length, sub: 'PDFs & Templates', tab: 'resources' as AdminTabKey },
                 { label: 'MCQ Questions', val: mcqs.length, sub: 'Interactive Quiz Bank', tab: 'mcqs' as AdminTabKey },
                 { label: 'Contact Messages', val: messages.length, sub: `${unreadMessagesCount} unread`, tab: 'messages' as AdminTabKey },
-                { label: 'Security & Backups', val: 'Live', sub: 'Health checks & JSON export', tab: 'security' as AdminTabKey },
+                { label: 'Backup & Restore', val: 'JSON', sub: 'Download backup & verify', tab: 'backup' as AdminTabKey },
               ].map((stat) => (
                 <button
                   key={stat.label}
@@ -758,8 +815,8 @@ export function AdminDashboardPage({
           />
         )}
 
-        {/* TAB: SECURITY & BACKUPS */}
-        {activeTab === 'security' && (
+        {/* TAB: BACKUP & RESTORE */}
+        {activeTab === 'backup' && (
           <AdminSecurityBackupPanel
             ownerUid={ownerUid}
             siteData={siteData}
@@ -2109,6 +2166,8 @@ export function AdminDashboardPage({
             </button>
           </form>
         )}
+          </div>
+        </div>
       </div>
     </div>
   );
