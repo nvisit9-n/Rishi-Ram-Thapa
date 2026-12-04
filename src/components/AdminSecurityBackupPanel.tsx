@@ -187,10 +187,18 @@ export function AdminSecurityBackupPanel({
     },
     {
       check: 'Firebase App Check (Bot Abuse Guard)',
-      status: posture.appCheckConfigured ? 'PASS' : 'NOT CONFIGURED',
-      detail: posture.appCheckConfigured
-        ? 'reCAPTCHA Enterprise provider initialized.'
-        : 'Requires VITE_RECAPTCHA_SITE_KEY in deployment env and App Check enforcement in Firebase Console.',
+      status: posture.appCheckInitError
+        ? 'FAILED'
+        : posture.appCheckConfigured
+          ? 'PASS'
+          : 'NOT CONFIGURED',
+      detail: posture.appCheckInitError
+        ? `Initialization error: ${posture.appCheckInitError}`
+        : posture.appCheckConfigured
+          ? `reCAPTCHA ${posture.appCheckProvider === 'v3' ? 'v3' : 'Enterprise'} client SDK active${
+              posture.appCheckDebugMode ? ' (localhost debug mode)' : ''
+            }. Confirm App Check enforcement in Firebase Console after monitoring tokens.`
+          : 'Requires VITE_RECAPTCHA_SITE_KEY in Vercel environment variables, redeploy, and App Check monitoring before enforcing in Firebase Console.',
     },
     {
       check: 'Production HTTP Security Headers & CSP',
