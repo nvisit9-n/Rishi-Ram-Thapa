@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import {
+  BarChart3,
   BookOpen,
   Briefcase,
   Check,
@@ -13,6 +14,7 @@ import {
   Pencil,
   Plus,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -57,12 +59,23 @@ import {
   upsertProjectRecord,
   upsertResourceRecord,
 } from '../services/cmsSync';
-import { fileToLightweightDataUrl, formatBytes } from '../utils/fileHelpers';
+import {
+  fileToLightweightDataUrl,
+  formatBytes,
+  readFileAsDataUrl,
+  validateDocumentFile,
+} from '../utils/fileHelpers';
 import { usePageSeo } from '../utils/seo';
+import { appendAdminAuditEntry } from '../utils/securityGuards';
+import { getSafeExternalUrl, getSafeMailtoUrl } from '../utils/url';
 import type { EditorTab } from '../components/ContentStudioModal';
+import { AdminAnalyticsPanel } from '../components/AdminAnalyticsPanel';
+import { AdminSecurityBackupPanel } from '../components/AdminSecurityBackupPanel';
 
 export type AdminTabKey =
   | 'overview'
+  | 'analytics'
+  | 'security'
   | 'articles'
   | 'loksewa'
   | 'nrb'
@@ -97,6 +110,8 @@ interface AdminDashboardPageProps {
 
 const TABS: { key: AdminTabKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { key: 'analytics', label: 'Visitor Analytics', icon: BarChart3 },
+  { key: 'security', label: 'Security & Backups', icon: ShieldCheck },
   { key: 'articles', label: 'Articles & Hub', icon: BookOpen },
   { key: 'loksewa', label: 'Loksewa Notes', icon: FileText },
   { key: 'nrb', label: 'NRB & Banking', icon: Landmark },
@@ -589,16 +604,16 @@ export function AdminDashboardPage({
         ...siteData.initiative,
         name: settingsForm.initiativeName.trim() || 'Banking Tayari Nepal',
         description: settingsForm.initiativeDesc.trim(),
-        platformUrl: settingsForm.initiativeUrl.trim(),
+        platformUrl: getSafeExternalUrl(settingsForm.initiativeUrl),
       },
       socials: {
         ...siteData.socials,
         email: settingsForm.email.trim(),
         location: settingsForm.location.trim(),
-        behance: settingsForm.behance.trim(),
-        linkedin: settingsForm.linkedin.trim(),
-        youtube: settingsForm.youtube.trim(),
-        github: settingsForm.github.trim(),
+        behance: getSafeExternalUrl(settingsForm.behance),
+        linkedin: getSafeExternalUrl(settingsForm.linkedin),
+        youtube: getSafeExternalUrl(settingsForm.youtube),
+        github: getSafeExternalUrl(settingsForm.github),
       },
       about: {
         ...siteData.about,
@@ -611,6 +626,7 @@ export function AdminDashboardPage({
         visionGoals: settingsForm.visionGoals,
       },
     });
+    appendAdminAuditEntry('Site Settings Updated', 'Identity & Safe Social URLs', 'PASS');
     notify('Saved Brand Identity, Featured Initiative, Section Toggles, and Social Links.');
   };
 
@@ -710,7 +726,7 @@ export function AdminDashboardPage({
                 { label: 'Study Resources', val: resources.length, sub: 'PDFs & Templates', tab: 'resources' as AdminTabKey },
                 { label: 'MCQ Questions', val: mcqs.length, sub: 'Interactive Quiz Bank', tab: 'mcqs' as AdminTabKey },
                 { label: 'Contact Messages', val: messages.length, sub: `${unreadMessagesCount} unread`, tab: 'messages' as AdminTabKey },
-                { label: 'Custom Pages', val: siteData.customPages.length, sub: 'Dynamic URL Routes', tab: 'settings' as AdminTabKey },
+                { label: 'Security & Backups', val: 'Live', sub: 'Health checks & JSON export', tab: 'security' as AdminTabKey },
               ].map((stat) => (
                 <button
                   key={stat.label}
@@ -728,6 +744,35 @@ export function AdminDashboardPage({
               ))}
             </div>
           </div>
+        )}
+
+        {/* TAB: VISITOR ANALYTICS */}
+        {activeTab === 'analytics' && (
+          <AdminAnalyticsPanel
+            publishedArticlesCount={publishedArticlesCount}
+            publishedProjectsCount={projects.length}
+            publishedLoksewaCount={loksewaNotes.filter((n) => n.status === 'published').length}
+            publishedNrbCount={nrbNotes.filter((n) => n.status === 'published').length}
+            publishedResourcesCount={resources.filter((r) => r.status === 'published').length}
+            publishedMcqsCount={mcqs.filter((q) => q.status === 'published').length}
+          />
+        )}
+
+        {/* TAB: SECURITY & BACKUPS */}
+        {activeTab === 'security' && (
+          <AdminSecurityBackupPanel
+            ownerUid={ownerUid}
+            siteData={siteData}
+            projects={projects}
+            articles={articles}
+            loksewaNotes={loksewaNotes}
+            nrbNotes={nrbNotes}
+            resources={resources}
+            mcqs={mcqs}
+            messages={messages}
+            mediaCache={mediaCache}
+            onNotify={notify}
+          />
         )}
 
         {/* TAB: ARTICLES & KNOWLEDGE HUB */}
@@ -1326,14 +1371,25 @@ export function AdminDashboardPage({
                   + Add Gallery Images
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp"
                     multiple
                     className="hidden"
                     onChange={(e) => {
                       const files = Array.from(e.target.files || []);
-                      void Promise.all(files.map((f) => fileToLightweightDataUrl(f))).then(
-                        (urls) => setProjGallery((prev) => [...prev, ...urls].slice(0, 12))
-                      );
+                      void (async () => {
+                        const urls: string[] = [];
+                        for (const f of files.slice(0, 12)) {
+                          try {
+                            urls.push(await fileToLightweightDataUrl(f));
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : `Skipped invalid image: ${f.name}`);
+                          }
+                        }
+                        if (urls.length > 0) {
+                          setProjGallery((prev) => [...prev, ...urls].slice(0, 12));
+                        }
+                      })();
+                      e.target.value = '';
                     }}
                   />
                 </label>
@@ -1517,20 +1573,23 @@ export function AdminDashboardPage({
                 <span>{resFileName ? `Selected: ${resFileName}` : 'Attach PDF / File (< 650 KB)'}</span>
                 <input
                   type="file"
-                  accept=".pdf,.txt,.doc,.docx,image/*"
+                  accept=".pdf,.txt,.doc,.docx,image/png,image/jpeg,image/webp"
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      if (typeof reader.result === 'string') {
-                        setResFileName(file.name);
-                        setResSizeLabel(formatBytes(file.size));
-                        setResMediaRef(reader.result);
+                    void (async () => {
+                      const check = await validateDocumentFile(file, { allowRasterImages: true });
+                      if (!check.valid) {
+                        notify(check.error || 'Unsupported study resource file.');
+                        return;
                       }
-                    };
-                    reader.readAsDataURL(file);
+                      const dataUrl = await readFileAsDataUrl(file);
+                      setResFileName(check.sanitizedName);
+                      setResSizeLabel(formatBytes(file.size));
+                      setResMediaRef(dataUrl);
+                    })();
+                    e.target.value = '';
                   }}
                 />
               </label>
@@ -1767,9 +1826,7 @@ export function AdminDashboardPage({
                         {msg.isRead ? 'Mark Unread' : 'Mark Read'}
                       </button>
                       <a
-                        href={`mailto:${msg.senderEmail}?subject=${encodeURIComponent(
-                          `Re: ${msg.subject}`
-                        )}`}
+                        href={getSafeMailtoUrl(msg.senderEmail, `Re: ${msg.subject}`)}
                         className="px-2.5 py-1 bg-[var(--brand-accent)] text-white rounded font-semibold"
                       >
                         Reply

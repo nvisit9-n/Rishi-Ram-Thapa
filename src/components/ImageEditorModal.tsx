@@ -10,7 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { readFileAsDataUrl } from '../utils/fileHelpers';
+import { readFileAsDataUrl, validateImageFile } from '../utils/fileHelpers';
 
 export type CropShape = 'circle' | 'rect';
 
@@ -114,6 +114,11 @@ export function ImageEditorModal({
     const file = event.target.files?.[0];
     if (!file) return;
     try {
+      const check = await validateImageFile(file);
+      if (!check.valid) {
+        setErrorMsg(check.error || 'Unsupported image file.');
+        return;
+      }
       const dataUrl = await readFileAsDataUrl(file);
       setSourceUrl(dataUrl);
       setZoom(1);

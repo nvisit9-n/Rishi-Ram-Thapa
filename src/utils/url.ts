@@ -38,3 +38,21 @@ export function getSafeExternalUrl(rawUrl?: string | null): string {
     return '';
   }
 }
+
+/**
+ * Validates an email address and builds a safe mailto: URI free of CR/LF header injection.
+ */
+export function getSafeMailtoUrl(email?: string | null, subject?: string): string {
+  const rawEmail = (email || '').trim();
+  if (/[\r\n\u0000-\u001F\u007F]/.test(rawEmail)) {
+    return '#';
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) || rawEmail.length > 180) {
+    return '#';
+  }
+  const cleanSubject = (subject || '').replace(/[\r\n\u0000-\u001F\u007F]/g, '').trim().slice(0, 160);
+  return cleanSubject
+    ? `mailto:${rawEmail}?subject=${encodeURIComponent(cleanSubject)}`
+    : `mailto:${rawEmail}`;
+}
+

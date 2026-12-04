@@ -1,6 +1,12 @@
-import { ChangeEvent, useEffect, useRef } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, FileText, Trash2, Upload, X } from 'lucide-react';
+import { readFileAsDataUrl, validateDocumentFile } from '../utils/fileHelpers';
+import {
+  getAnalyticsConsent,
+  getAnalyticsRuntimeConfig,
+  setAnalyticsConsent,
+} from '../utils/analytics';
 
 interface CvModalProps {
   isOpen: boolean;
@@ -24,9 +30,11 @@ export function CvModal({
   onClose,
 }: CvModalProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    setUploadError(null);
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -36,16 +44,23 @@ export function CvModal({
 
   if (!isOpen) return null;
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUploadCv(file.name, reader.result);
+    setUploadError(null);
+    try {
+      const check = await validateDocumentFile(file, { allowRasterImages: false });
+      if (!check.valid) {
+        setUploadError(check.error || 'Unsupported CV file.');
+        return;
       }
-    };
-    reader.readAsDataURL(file);
+      const dataUrl = await readFileAsDataUrl(file);
+      onUploadCv(check.sanitizedName, dataUrl);
+    } catch {
+      setUploadError('Unable to read the selected CV file.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -114,12 +129,18 @@ export function CvModal({
             </div>
           )}
 
+          {uploadError && (
+            <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+              {uploadError}
+            </p>
+          )}
+
           {isOwner && (
             <input
               ref={inputRef}
               type="file"
               accept=".pdf,.doc,.docx"
-              onChange={handleFileChange}
+              onChange={(e) => void handleFileChange(e)}
               className="hidden"
             />
           )}
@@ -160,8 +181,14 @@ interface InfoModalProps {
 }
 
 export function InfoModal({ mode, name, onClose }: InfoModalProps) {
+  const [analyticsConsent, setConsentState] = useState<'granted' | 'denied'>(() =>
+    getAnalyticsConsent()
+  );
+  const analyticsCfg = getAnalyticsRuntimeConfig();
+
   useEffect(() => {
     if (!mode) return;
+    setConsentState(getAnalyticsConsent());
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -170,6 +197,12 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
   }, [mode, onClose]);
 
   if (!mode) return null;
+
+  const handleToggleConsent = () => {
+    const next = analyticsConsent === 'granted' ? 'denied' : 'granted';
+    setAnalyticsConsent(next);
+    setConsentState(next);
+  };
 
   return (
     <div
@@ -185,7 +218,7 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#E8EDF4] dark:border-slate-800">
           <h2 id="info-modal-title" className="text-base font-bold text-[#0B1933] dark:text-white">
-            {mode === 'privacy' ? 'Privacy Policy' : 'Website Sitemap'}
+            {mode === 'privacy' ? 'Privacy Policy & Analytics' : 'Website Sitemap'}
           </h2>
           <button
             type="button"
@@ -202,7 +235,7 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
             <>
               <p>
                 This personal platform for <strong className="text-[#0B1933] dark:text-white">{name}</strong> does
-                not run third-party advertising trackers or sell visitor data.
+                not run third-party advertising networks or sell visitor data.
               </p>
               <p>
                 Public visitors browse all portfolio, knowledge, and quiz resources in read-only mode. Content updates, theme changes, and media uploads are restricted strictly to the verified site owner via Google authentication and Firebase security rules.
@@ -210,6 +243,29 @@ export function InfoModal({ mode, name, onClose }: InfoModalProps) {
               <p>
                 Inquiries submitted through the contact page are delivered directly to the site owner’s private Firestore inbox for response.
               </p>
+              <div className="pt-3 border-t border-[#E8EDF4] dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-[#0B1933] dark:text-white">
+                      Anonymous Audience Analytics (GA4)
+                    </div>
+                    <div className="text-xs text-[#64748B] dark:text-slate-400">
+                      {analyticsCfg.ga4ScriptConfigured
+                        ? analyticsCfg.doNotTrack
+                          ? 'Browser Do-Not-Track signal respected (tracking paused).'
+                          : `Optional aggregated traffic telemetry (${analyticsConsent === 'granted' ? 'Enabled' : 'Opted Out'}).`
+                        : 'Not currently active on this environment.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleConsent}
+                    className="px-3 py-1.5 text-xs font-semibold border border-[#E8EDF4] dark:border-slate-700 rounded-md hover:border-[#1769E8] text-[#0B1933] dark:text-white shrink-0"
+                  >
+                    {analyticsConsent === 'granted' ? 'Opt Out' : 'Allow Analytics'}
+                  </button>
+                </div>
+              </div>
             </>
           ) : (
             <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

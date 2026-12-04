@@ -33,6 +33,8 @@ import {
 } from '../data/siteData';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import { ensureMediaStored, resolveMediaRef } from './portfolioSync';
+import { sanitizePlainText } from '../utils/securityGuards';
+import { getSafeExternalUrl } from '../utils/url';
 
 export const COLLECTIONS = {
   projects: 'projects',
@@ -354,7 +356,7 @@ export async function saveProjectRecord(
       project.thumbnailRatio && ['4:3', '6:7', '1:1', '16:9'].includes(project.thumbnailRatio)
         ? project.thumbnailRatio
         : '4:3',
-    externalUrl: clamp(project.externalUrl, 400),
+    externalUrl: clamp(getSafeExternalUrl(project.externalUrl), 400),
     featured: Boolean(project.featured),
     sortOrder: typeof project.sortOrder === 'number' ? project.sortOrder : indexOrder,
   });
@@ -420,7 +422,7 @@ export async function upsertProjectRecord(
     ['4:3', '6:7', '1:1', '16:9'].includes(project.thumbnailRatio)
       ? project.thumbnailRatio
       : '4:3') as '4:3' | '6:7' | '1:1' | '16:9',
-    externalUrl: clamp(project.externalUrl, 400),
+    externalUrl: clamp(getSafeExternalUrl(project.externalUrl), 400),
     featured: Boolean(project.featured),
     sortOrder: typeof project.sortOrder === 'number' ? project.sortOrder : sortOrder,
   };
@@ -478,7 +480,7 @@ export async function upsertArticleRecord(
     body: clamp(article.body.trim() || article.excerpt || 'Draft content', 35000),
     references: (article.references || []).slice(0, 20).map((r) => ({
       label: clamp(r.label, 140),
-      url: clamp(r.url, 400),
+      url: clamp(getSafeExternalUrl(r.url), 400),
     })),
     authorName: clamp(article.authorName || 'Rishi Ram Thapa', 120),
     publishedDate: clamp(article.publishedDate, 40),
@@ -529,7 +531,7 @@ export async function upsertLoksewaRecord(
     keyTakeaways: (note.keyTakeaways || []).slice(0, 15).map((k) => clamp(k, 240)).filter(Boolean),
     references: (note.references || []).slice(0, 15).map((r) => ({
       label: clamp(r.label, 140),
-      url: clamp(r.url, 400),
+      url: clamp(getSafeExternalUrl(r.url), 400),
     })),
     publishedDate: clamp(note.publishedDate, 40),
     updatedDateLabel: clamp(note.updatedDateLabel, 40),
@@ -571,7 +573,7 @@ export async function upsertNrbRecord(
     contentClassification: note.contentClassification,
     officialSources: (note.officialSources || []).slice(0, 15).map((r) => ({
       label: clamp(r.label, 140),
-      url: clamp(r.url, 400),
+      url: clamp(getSafeExternalUrl(r.url), 400),
     })),
     publishedDate: clamp(note.publishedDate, 40),
     updatedDateLabel: clamp(note.updatedDateLabel, 40),
@@ -690,11 +692,11 @@ export async function submitContactInquiry(input: {
   try {
     await setDoc(doc(db, COLLECTIONS.messages, id), {
       id,
-      senderName: clamp(input.senderName.trim(), 120),
-      senderEmail: clamp(input.senderEmail.trim(), 180),
-      subject: clamp(input.subject.trim(), 200),
-      inquiryType: clamp(input.inquiryType.trim() || 'General Inquiry', 80),
-      message: clamp(input.message.trim(), 4000),
+      senderName: sanitizePlainText(input.senderName, 120),
+      senderEmail: sanitizePlainText(input.senderEmail, 180),
+      subject: sanitizePlainText(input.subject, 200),
+      inquiryType: sanitizePlainText(input.inquiryType || 'General Inquiry', 80) || 'General Inquiry',
+      message: sanitizePlainText(input.message, 4000),
       isRead: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

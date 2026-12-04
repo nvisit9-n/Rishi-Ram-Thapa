@@ -5,6 +5,12 @@ import { SocialLinks } from '../data/siteData';
 import { submitContactInquiry } from '../services/cmsSync';
 import { usePageSeo } from '../utils/seo';
 import { SocialIcons } from '../components/SocialIcons';
+import {
+  checkContactThrottle,
+  recordContactSubmission,
+  sanitizePlainText,
+} from '../utils/securityGuards';
+import { getSafeMailtoUrl } from '../utils/url';
 
 interface ContactPageProps {
   socials: SocialLinks;
@@ -58,6 +64,7 @@ export function ContactPage({
   const [inquiryType, setInquiryType] = useState(INQUIRY_TYPES[0]);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedDetails, setSubmittedDetails] = useState<{
@@ -71,31 +78,48 @@ export function ContactPage({
     e.preventDefault();
     setError(null);
 
-    if (!name.trim() || !email.trim() || !subject.trim() || message.trim().length < 5) {
+    if (honeypot.trim().length > 0) {
+      setError('Unable to verify your submission. Please try again.');
+      return;
+    }
+
+    const cleanName = sanitizePlainText(name, 120);
+    const cleanEmail = sanitizePlainText(email, 180);
+    const cleanSubject = sanitizePlainText(subject, 200);
+    const cleanMessage = sanitizePlainText(message, 4000);
+
+    if (!cleanName || !cleanEmail || !cleanSubject || cleanMessage.length < 5) {
       setError('Please enter your name, email address, subject, and a message (minimum 5 characters).');
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email.trim())) {
+    if (!emailRegex.test(cleanEmail)) {
       setError('Please enter a valid email address.');
+      return;
+    }
+
+    const throttle = checkContactThrottle();
+    if (!throttle.allowed) {
+      setError(throttle.reason || 'Please wait briefly before sending another message.');
       return;
     }
 
     setSubmitting(true);
     try {
       await submitContactInquiry({
-        senderName: name.trim(),
-        senderEmail: email.trim(),
+        senderName: cleanName,
+        senderEmail: cleanEmail,
         inquiryType,
-        subject: subject.trim(),
-        message: message.trim(),
+        subject: cleanSubject,
+        message: cleanMessage,
       });
+      recordContactSubmission();
       setSubmittedDetails({
-        senderName: name.trim(),
-        senderEmail: email.trim(),
+        senderName: cleanName,
+        senderEmail: cleanEmail,
         inquiryType,
-        subject: subject.trim(),
+        subject: cleanSubject,
       });
       setSubject('');
       setMessage('');
@@ -147,7 +171,7 @@ export function ContactPage({
                     <div className="text-xs text-[#64748B] dark:text-slate-400">Direct Inquiry</div>
                     {socials.email ? (
                       <a
-                        href={`mailto:${socials.email}`}
+                        href={getSafeMailtoUrl(socials.email)}
                         className="font-semibold text-[var(--brand-primary)] dark:text-white hover:text-[var(--brand-accent)]"
                       >
                         {socials.email}
@@ -267,6 +291,18 @@ export function ContactPage({
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-5">
+                  <div className="sr-only" aria-hidden="true">
+                    <label htmlFor="c-company-website">Website</label>
+                    <input
+                      id="c-company-website"
+                      name="companyWebsite"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                    />
+                  </div>
                   <div className="space-y-1 pb-2 border-b border-[#E8EDF4] dark:border-slate-800">
                     <h2 className="text-lg font-bold text-[var(--brand-primary)] dark:text-white">
                       Send an Inquiry

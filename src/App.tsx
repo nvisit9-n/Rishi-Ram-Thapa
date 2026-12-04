@@ -80,6 +80,7 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import type { EditorTab } from './components/ContentStudioModal';
 import type { CropShape } from './components/ImageEditorModal';
 import { usePageSeo } from './utils/seo';
+import { trackPageView } from './utils/analytics';
 
 const ContentStudioModal = lazy(() =>
   import('./components/ContentStudioModal').then((m) => ({ default: m.ContentStudioModal }))
@@ -354,9 +355,13 @@ export default function App() {
     onRemove?: () => void;
   } | null>(null);
 
-  // Scroll to top cleanly when navigating between pages
+  // Scroll to top cleanly and record deduplicated public route views when analytics is active
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
+    const timer = window.setTimeout(() => {
+      trackPageView(location.pathname, document.title);
+    }, 60);
+    return () => window.clearTimeout(timer);
   }, [location.pathname]);
 
   // Listen to Firebase Auth state and enforce server-verified owner permissions
@@ -724,6 +729,8 @@ export default function App() {
   const handleSignOutOwner = async () => {
     setStudioState({ open: false, tab: 'theme' });
     setQuickImageEditor(null);
+    setIsOwner(false);
+    setAuthUser(null);
     await signOut(auth);
   };
 

@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { Lock, ShieldCheck } from 'lucide-react';
-import { auth, googleProvider, verifyOwnerAccess } from '../firebase';
+import { auth, getFirebaseSecurityPosture, googleProvider, verifyOwnerAccess } from '../firebase';
 import { usePageSeo } from '../utils/seo';
+import { appendAdminAuditEntry } from '../utils/securityGuards';
 
 interface AdminLoginPageProps {
   isOwner: boolean;
@@ -37,6 +38,12 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
         setError('Access denied. This Google account is not authorized to administer this site.');
         return;
       }
+      const posture = getFirebaseSecurityPosture(result.user);
+      appendAdminAuditEntry(
+        'Admin Sign-In Verified',
+        posture.mfaEnrolledCount > 0 ? 'Google Auth + Firebase MFA' : 'Google Verified Account',
+        posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING'
+      );
       navigate('/admin/dashboard', { replace: true });
     } catch (err) {
       setError(

@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { GoogleAuthProvider, User, getAuth } from 'firebase/auth';
+import { ReCaptchaEnterpriseProvider, initializeAppCheck } from 'firebase/app-check';
+import { GoogleAuthProvider, User, getAuth, multiFactor } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -16,6 +17,52 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+const configuredRecaptchaKey =
+  (import.meta.env?.VITE_RECAPTCHA_SITE_KEY as string | undefined)?.trim() ||
+  ((firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey || '').trim();
+
+let appCheckActive = false;
+
+if (typeof window !== 'undefined' && configuredRecaptchaKey) {
+  try {
+    initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(configuredRecaptchaKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+    appCheckActive = true;
+  } catch (err) {
+    console.warn('Firebase App Check initialization skipped:', err);
+  }
+}
+
+export interface FirebaseSecurityPosture {
+  appCheckConfigured: boolean;
+  mfaEnrolledCount: number;
+  emailVerified: boolean;
+  lastSignInTime: string | null;
+  projectId: string;
+  databaseId: string;
+}
+
+export function getFirebaseSecurityPosture(user: User | null): FirebaseSecurityPosture {
+  let mfaEnrolledCount = 0;
+  if (user) {
+    try {
+      mfaEnrolledCount = multiFactor(user).enrolledFactors.length;
+    } catch {
+      mfaEnrolledCount = 0;
+    }
+  }
+  return {
+    appCheckConfigured: appCheckActive,
+    mfaEnrolledCount,
+    emailVerified: Boolean(user?.emailVerified),
+    lastSignInTime: user?.metadata?.lastSignInTime || null,
+    projectId: firebaseConfig.projectId,
+    databaseId: firebaseConfig.firestoreDatabaseId,
+  };
+}
 
 /**
  * Verifies administrator status directly against Firestore security rules on the server

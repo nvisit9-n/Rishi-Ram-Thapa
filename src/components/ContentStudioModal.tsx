@@ -37,7 +37,13 @@ import {
   SectionVisibility,
   ServiceItem,
 } from '../data/siteData';
-import { formatFileSize, processUploadedImage, readFileAsDataUrl } from '../utils/fileHelpers';
+import {
+  formatFileSize,
+  processUploadedImage,
+  readFileAsDataUrl,
+  validateDocumentFile,
+  validateImageFile,
+} from '../utils/fileHelpers';
 import { CropShape, ImageEditorModal } from './ImageEditorModal';
 
 export type EditorTab =
@@ -113,12 +119,20 @@ export function ContentStudioModal({
   ) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setImportError(null);
     try {
+      const check = await validateImageFile(file);
+      if (!check.valid) {
+        setImportError(check.error || 'Unsupported image file.');
+        return;
+      }
       const rawDataUrl = await readFileAsDataUrl(file);
       setImageEditorTarget({
         ...config,
         imageUrl: rawDataUrl,
       });
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Unable to read selected image.');
     } finally {
       event.target.value = '';
     }
@@ -164,11 +178,16 @@ export function ContentStudioModal({
     if (!proj) return;
 
     setUploadingProjectGalleryId(proj.id);
+    setImportError(null);
     try {
       const processedUrls: string[] = [];
       for (const file of files.slice(0, 12)) {
-        const compressed = await processUploadedImage(file, 1280, 0.84);
-        if (compressed) processedUrls.push(compressed);
+        try {
+          const compressed = await processUploadedImage(file, 1280, 0.84);
+          if (compressed) processedUrls.push(compressed);
+        } catch (err) {
+          setImportError(err instanceof Error ? err.message : `Skipped invalid file: ${file.name}`);
+        }
       }
 
       if (processedUrls.length > 0) {
@@ -289,9 +308,17 @@ export function ContentStudioModal({
   const handleCvUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setImportError(null);
     try {
+      const check = await validateDocumentFile(file, { allowRasterImages: false });
+      if (!check.valid) {
+        setImportError(check.error || 'Unsupported CV file.');
+        return;
+      }
       const url = await readFileAsDataUrl(file);
-      onUpdate({ ...data, cvFileName: file.name, cvDataUrl: url });
+      onUpdate({ ...data, cvFileName: check.sanitizedName, cvDataUrl: url });
+    } catch {
+      setImportError('Unable to read CV file.');
     } finally {
       event.target.value = '';
     }
@@ -300,16 +327,22 @@ export function ContentStudioModal({
   const handleResourceUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setImportError(null);
     try {
+      const check = await validateDocumentFile(file, { allowRasterImages: true });
+      if (!check.valid) {
+        setImportError(check.error || 'Unsupported file upload.');
+        return;
+      }
       const url = await readFileAsDataUrl(file);
-      const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE';
+      const ext = check.sanitizedName.split('.').pop()?.toUpperCase() || 'FILE';
       onUpdate({
         ...data,
         uploadedFiles: [
           ...data.uploadedFiles,
           {
             id: `file-${Date.now()}`,
-            name: file.name,
+            name: check.sanitizedName,
             category: ext,
             sizeLabel: formatFileSize(file.size),
             uploadedAt: new Date().toLocaleDateString('en-US', {
@@ -321,6 +354,8 @@ export function ContentStudioModal({
           },
         ],
       });
+    } catch {
+      setImportError('Unable to read uploaded resource file.');
     } finally {
       event.target.value = '';
     }
@@ -391,6 +426,21 @@ export function ContentStudioModal({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1">
+          {importError && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
+            >
+              <span>{importError}</span>
+              <button
+                type="button"
+                onClick={() => setImportError(null)}
+                className="underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {/* TAB 1: COLORS & TYPOGRAPHY */}
           {activeTab === 'theme' && (
             <div className="space-y-6">

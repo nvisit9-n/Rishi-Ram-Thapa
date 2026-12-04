@@ -372,7 +372,7 @@ service cloud.firestore {
     // 3. Portfolio Projects Collection
     match /projects/{projectId} {
       allow get: if isValidId(projectId);
-      allow list: if resource.data.featured in [true, false];
+      allow list: if resource.data.featured in [true, false] || isOwner();
 
       allow create: if isOwner()
         && isValidId(projectId)

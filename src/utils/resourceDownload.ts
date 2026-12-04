@@ -9,7 +9,13 @@ export interface ResourceDownloadResult {
 function getSafeDownloadHref(ref: string): string {
   const trimmed = ref.trim();
   const lower = trimmed.toLowerCase();
-  if (lower.startsWith('data:application/pdf;') || lower.startsWith('data:image/')) {
+  if (
+    lower.startsWith('data:application/pdf;') ||
+    lower.startsWith('data:text/plain;') ||
+    lower.startsWith('data:image/png;') ||
+    lower.startsWith('data:image/jpeg;') ||
+    lower.startsWith('data:image/webp;')
+  ) {
     return trimmed;
   }
   return getSafeExternalUrl(trimmed);
@@ -69,9 +75,11 @@ export function getResourcePreviewKind(item: StudyResource): 'pdf' | 'image' | '
     return 'pdf';
   }
   if (
-    ref.startsWith('data:image/') ||
-    /\.(png|jpe?g|webp|gif|svg)$/i.test(file) ||
-    /\.(png|jpe?g|webp|gif|svg)$/i.test(ref)
+    ref.startsWith('data:image/png') ||
+    ref.startsWith('data:image/jpeg') ||
+    ref.startsWith('data:image/webp') ||
+    /\.(png|jpe?g|webp|gif)$/i.test(file) ||
+    /\.(png|jpe?g|webp|gif)$/i.test(ref)
   ) {
     return 'image';
   }
@@ -80,3 +88,4 @@ export function getResourcePreviewKind(item: StudyResource): 'pdf' | 'image' | '
   }
   return 'text';
 }
+
