@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --brand-primary: #102747;
+  --brand-accent: #1769E8;
+  --surface-soft: #F7F9FC;
+  --ink-charcoal: #17243A;
+  --text-muted: #64748B;
+  --border-subtle: #E8EDF4;
+  --font-display-active: "Manrope", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-body-active: "Plus Jakarta Sans", "Noto Sans Devanagari", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --body-font-size: 16px;
+  --body-line-height: 1.65;
+  --heading-tracking: -0.025em;
+  --radius-card: 0.75rem;
+}
+
+@theme {
+  --font-display: var(--font-display-active);
+  --font-sans: var(--font-body-active);
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body-active);
+    font-size: var(--body-font-size);
+    line-height: var(--body-line-height);
+    color: var(--ink-charcoal);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display-active);
+    letter-spacing: var(--heading-tracking);
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-accent);
+    outline-offset: 2px;
+  }
+
+  .dark :focus-visible {
+    outline-color: #60A5FA;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
