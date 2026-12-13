@@ -5,17 +5,25 @@ import {
   ReCaptchaV3Provider,
   initializeAppCheck,
 } from 'firebase/app-check';
-import { GoogleAuthProvider, User, getAuth, multiFactor } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  User,
+  connectAuthEmulator,
+  getAuth,
+  multiFactor,
+} from 'firebase/auth';
 import {
   collection,
+  connectFirestoreEmulator,
   doc,
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   query,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { resolvedFirebaseConfig } from './firebaseConfig';
 
 export type AppCheckProviderMode = 'enterprise' | 'v3' | 'none';
 
@@ -29,7 +37,7 @@ export interface AppCheckResolvedConfig {
 export function resolveAppCheckConfig(
   env: Record<string, unknown> | undefined = import.meta.env,
   hostname: string | undefined = typeof window !== 'undefined' ? window.location.hostname : undefined,
-  fallbackSiteKey: string | undefined = (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey
+  fallbackSiteKey: string | undefined = resolvedFirebaseConfig.recaptchaSiteKey
 ): AppCheckResolvedConfig {
   const rawKey = typeof env?.VITE_RECAPTCHA_SITE_KEY === 'string' ? env.VITE_RECAPTCHA_SITE_KEY.trim() : '';
   const configKey = typeof fallbackSiteKey === 'string' ? fallbackSiteKey.trim() : '';
@@ -54,7 +62,7 @@ export function resolveAppCheckConfig(
   return { siteKey, provider, debugToken, isLocalDevHost };
 }
 
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(resolvedFirebaseConfig);
 const appCheckConfig = resolveAppCheckConfig();
 
 let appCheckInstance: AppCheck | null = null;
@@ -88,11 +96,75 @@ if (typeof window !== 'undefined' && appCheckConfig.siteKey) {
   }
 }
 
+function createFirestoreInstance() {
+  try {
+    // Long polling prevents WebChannel streaming handshake failures ([code=unavailable])
+    // behind buffering proxies, strict firewalls, and embedded preview iframes.
+    return initializeFirestore(
+      app,
+      typeof window !== 'undefined' ? { experimentalForceLongPolling: true } : {},
+      resolvedFirebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId);
+  }
+}
+
 export const appCheck = appCheckInstance;
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Strictly opt-in local loopback emulator wiring for Step 8 integration & browser tests.
+const isBrowserEmulatorOptIn =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+  (import.meta.env as Record<string, unknown> | undefined)?.VITE_USE_FIREBASE_EMULATOR === 'true';
+
+const nodeProcessEnv =
+  typeof process !== 'undefined' && process.env ? process.env : undefined;
+
+if (isBrowserEmulatorOptIn || nodeProcessEnv?.FIRESTORE_EMULATOR_HOST) {
+  const rawHost = nodeProcessEnv?.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+  const [host, portStr] = rawHost.split(':');
+  const port = Number(portStr) || 8080;
+  try {
+    connectFirestoreEmulator(db, host || '127.0.0.1', port);
+  } catch {
+    // Already connected
+  }
+}
+
+if (isBrowserEmulatorOptIn || nodeProcessEnv?.FIREBASE_AUTH_EMULATOR_HOST) {
+  const rawAuthHost = nodeProcessEnv?.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
+  const authUrl = rawAuthHost.startsWith('http') ? rawAuthHost : `http://${rawAuthHost}`;
+  try {
+    connectAuthEmulator(auth, authUrl, { disableWarnings: true });
+  } catch {
+    // Already connected
+  }
+}
+
+export async function testFirestoreConnection(): Promise<boolean> {
+  try {
+    await getDocFromServer(doc(db, 'portfolio_site', 'main'));
+    return true;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('the client is offline') ||
+        error.message.includes('unavailable'))
+    ) {
+      console.warn('Firestore backend currently unreachable; operating with local cache until online.');
+    }
+    return false;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  void testFirestoreConnection();
+}
 
 export interface FirebaseSecurityPosture {
   appCheckConfigured: boolean;
@@ -123,23 +195,48 @@ export function getFirebaseSecurityPosture(user: User | null): FirebaseSecurityP
     mfaEnrolledCount,
     emailVerified: Boolean(user?.emailVerified),
     lastSignInTime: user?.metadata?.lastSignInTime || null,
-    projectId: firebaseConfig.projectId,
-    databaseId: firebaseConfig.firestoreDatabaseId,
+    projectId: resolvedFirebaseConfig.projectId,
+    databaseId: resolvedFirebaseConfig.firestoreDatabaseId,
   };
 }
+
+export type OwnerAccessVerificationStatus =
+  | 'authorized'
+  | 'unauthorized'
+  | 'transient_error';
 
 /**
  * Verifies administrator status directly against Firestore security rules on the server
  * so no owner email or credential check is exposed in public client JavaScript.
+ * Distinguishes real authorization denial from transient network/offline errors.
  */
-export async function verifyOwnerAccess(user: User | null): Promise<boolean> {
-  if (!user || !user.emailVerified) return false;
+export async function verifyOwnerAccessStatus(
+  user: User | null
+): Promise<OwnerAccessVerificationStatus> {
+  if (!user || !user.emailVerified) return 'unauthorized';
   try {
     await getDocs(query(collection(db, 'contact_messages'), limit(1)));
-    return true;
-  } catch {
-    return false;
+    return 'authorized';
+  } catch (firstErr) {
+    if (!isTransientFirestoreNetworkError(firstErr)) {
+      return 'unauthorized';
+    }
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 250);
+    });
+    try {
+      await getDocs(query(collection(db, 'contact_messages'), limit(1)));
+      return 'authorized';
+    } catch (retryErr) {
+      return isTransientFirestoreNetworkError(retryErr)
+        ? 'transient_error'
+        : 'unauthorized';
+    }
   }
+}
+
+export async function verifyOwnerAccess(user: User | null): Promise<boolean> {
+  return (await verifyOwnerAccessStatus(user)) === 'authorized';
 }
 
 export enum OperationType {
@@ -156,16 +253,36 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
+    isSignedIn: boolean;
+    emailVerified: boolean;
+    isAnonymous: boolean;
   };
+}
+
+export function isTransientFirestoreNetworkError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    msg.includes('client is offline') ||
+    msg.includes('Could not reach Cloud Firestore backend')
+  );
+}
+
+export function handleSnapshotListenerError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): void {
+  if (isTransientFirestoreNetworkError(error)) {
+    console.warn(`Firestore listener temporarily offline (${operationType} ${path || ''}). Using cached/fallback data.`);
+    return;
+  }
+  handleFirestoreError(error, operationType, path);
 }
 
 export function handleFirestoreError(
@@ -176,16 +293,9 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      isSignedIn: Boolean(auth.currentUser),
+      emailVerified: Boolean(auth.currentUser?.emailVerified),
+      isAnonymous: Boolean(auth.currentUser?.isAnonymous),
     },
     operationType,
     path,
@@ -193,15 +303,3 @@ export function handleFirestoreError(
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
-
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-void testConnection();
