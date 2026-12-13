@@ -1,4 +1,4 @@
-import firebaseConfig from '../../firebase-applet-config.json';
+import { resolvedFirebaseConfig } from '../firebaseConfig';
 
 const ANALYTICS_CONSENT_KEY = 'rishi_analytics_consent_v1';
 
@@ -26,8 +26,7 @@ let lastTrackedTimestamp = 0;
 
 export function getConfiguredMeasurementId(): string {
   const fromEnv = (import.meta.env?.VITE_GA4_MEASUREMENT_ID as string | undefined)?.trim() || '';
-  const fromFirebase =
-    ((firebaseConfig as { measurementId?: string }).measurementId || '').trim();
+  const fromFirebase = (resolvedFirebaseConfig.measurementId || '').trim();
   const candidate = fromEnv || fromFirebase;
   return /^G-[A-Z0-9]{6,16}$/i.test(candidate) ? candidate : '';
 }
