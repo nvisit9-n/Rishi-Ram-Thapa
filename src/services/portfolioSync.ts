@@ -3,6 +3,7 @@ import {
   Timestamp,
   doc,
   getDoc,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -20,13 +21,130 @@ import {
   preloadAllIndexedDbMedia,
   seedLocalSmallMediaCache,
 } from './mediaStorage';
+import {
+  DANGEROUS_OBJECT_KEYS,
+  INTERNAL_DOC_META_KEYS,
+  MAX_PERSISTED_URL_LENGTH,
+  MEDIA_ID_FORMAT_RE,
+  SAFE_FIRESTORE_DOC_BYTES,
+  computeMediaId,
+  isPlainRecord,
+  measureFirestoreDocUtf8Bytes,
+  stripSensitiveAndInternalFields,
+} from '../utils/backupValidation';
+import { getSafeResourceDataUrl } from '../utils/resourceDownload';
+
+export { computeMediaId };
 
 export const PORTFOLIO_SITE_COLLECTION = 'portfolio_site';
 export const PORTFOLIO_SITE_DOC_ID = 'main';
 export const PORTFOLIO_MEDIA_COLLECTION = 'portfolio_media';
 export const MEDIA_PREFIX = 'media://';
 const MAX_MEDIA_DATA_URL_LENGTH = 890000;
+const FIRESTORE_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const pendingMediaFetches = new Map<string, Promise<string | null>>();
+const pendingMediaWrites = new Map<string, Promise<string>>();
+
+export interface FirestoreDocSnapshotLike {
+  exists: () => boolean;
+  data: () => Record<string, unknown> | undefined;
+}
+
+export interface FirestoreTransactionOps {
+  getDoc: (colName: string, docId: string) => Promise<FirestoreDocSnapshotLike>;
+  setDoc: (colName: string, docId: string, data: Record<string, unknown>) => void;
+  updateDoc: (colName: string, docId: string, data: Record<string, unknown>) => void;
+}
+
+export type FirestoreWritePrecondition = (
+  liveSnap: FirestoreDocSnapshotLike,
+  docPath: string
+) => void;
+
+export interface FirestoreWriteSdkOps {
+  getDoc: (colName: string, docId: string) => Promise<FirestoreDocSnapshotLike>;
+  setDoc: (colName: string, docId: string, data: Record<string, unknown>) => Promise<void>;
+  updateDoc: (colName: string, docId: string, data: Record<string, unknown>) => Promise<void>;
+  runTransaction: <T>(fn: (tx: FirestoreTransactionOps) => Promise<T>) => Promise<T>;
+  serverTimestamp: () => unknown;
+}
+
+export const defaultFirestoreWriteSdkOps: FirestoreWriteSdkOps = {
+  getDoc: async (colName, docId) => {
+    const snap = await runTransaction(db, async (fbTx) =>
+      fbTx.get(doc(db, colName, docId))
+    );
+    return {
+      exists: () => snap.exists(),
+      data: () => snap.data() as Record<string, unknown> | undefined,
+    };
+  },
+  setDoc: async (colName, docId, data) => {
+    await setDoc(doc(db, colName, docId), data);
+  },
+  updateDoc: async (colName, docId, data) => {
+    await updateDoc(doc(db, colName, docId), data);
+  },
+  runTransaction: async <T>(fn: (tx: FirestoreTransactionOps) => Promise<T>): Promise<T> =>
+    runTransaction(db, async (fbTx) => {
+      const txOps: FirestoreTransactionOps = {
+        getDoc: async (colName, docId) => {
+          const snap = await fbTx.get(doc(db, colName, docId));
+          return {
+            exists: () => snap.exists(),
+            data: () => snap.data() as Record<string, unknown> | undefined,
+          };
+        },
+        setDoc: (colName, docId, data) => {
+          fbTx.set(doc(db, colName, docId), data);
+        },
+        updateDoc: (colName, docId, data) => {
+          fbTx.update(doc(db, colName, docId), data);
+        },
+      };
+      return fn(txOps);
+    }),
+  serverTimestamp: () => serverTimestamp(),
+};
+
+/**
+ * Runs async tasks with a strict upper bound on simultaneous in-flight promises,
+ * preserving result ordering and surfacing the first failure without leaking unhandled rejections.
+ */
+export async function runWithConcurrencyLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const concurrency = Math.max(1, Math.min(items.length, Math.floor(limit) || 1));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  let firstError: unknown = null;
+  let hasFailed = false;
+
+  const runner = async () => {
+    while (!hasFailed) {
+      const current = nextIndex++;
+      if (current >= items.length) return;
+      try {
+        results[current] = await worker(items[current], current);
+      } catch (err) {
+        if (!hasFailed) {
+          hasFailed = true;
+          firstError = err;
+        }
+        return;
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => runner()));
+  if (hasFailed) {
+    throw firstError;
+  }
+  return results;
+}
 
 export function seedMediaCacheFromStorage(mediaCache: Map<string, string>): void {
   seedLocalSmallMediaCache(mediaCache);
@@ -57,21 +175,6 @@ function isUntouchedLegacySamples(projects: PortfolioProject[]): boolean {
   );
 }
 
-function hashStringFnv1a(str: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < str.length; i++) {
-    const ch = str.charCodeAt(i);
-    h1 ^= ch;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= ch + (i & 255);
-    h2 = Math.imul(h2, 0x85ebca6b);
-  }
-  const part1 = (h1 >>> 0).toString(36);
-  const part2 = (h2 >>> 0).toString(36);
-  return `m_${part1}_${part2}_${str.length.toString(36)}`;
-}
-
 function extractMimeType(dataUrl: string): string {
   const match = /^data:([^;,]+)[;,]/.exec(dataUrl);
   return (match?.[1] || 'application/octet-stream').slice(0, 100);
@@ -80,6 +183,21 @@ function extractMimeType(dataUrl: string): string {
 function clampString(val: string | undefined | null, maxLen: number): string {
   if (!val) return '';
   return String(val).slice(0, maxLen);
+}
+
+function assertUrlWithinLimit(
+  val: string | undefined | null,
+  fieldLabel: string,
+  maxLen = MAX_PERSISTED_URL_LENGTH
+): string {
+  if (!val) return '';
+  const str = String(val);
+  if (str.length > maxLen) {
+    throw new Error(
+      `${fieldLabel} exceeds Firestore's ${maxLen}-character URL/reference limit (${str.length} chars) and cannot be persisted safely.`
+    );
+  }
+  return str;
 }
 
 function stripUndefinedDeep<T>(value: T): T {
@@ -92,7 +210,9 @@ function stripUndefinedDeep<T>(value: T): T {
     const proto = Object.getPrototypeOf(value);
     if (proto === Object.prototype || proto === null) {
       const result: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      for (const k of Object.getOwnPropertyNames(value)) {
+        if (DANGEROUS_OBJECT_KEYS.has(k)) continue;
+        const v = (value as Record<string, unknown>)[k];
         if (v !== undefined) {
           result[k] = stripUndefinedDeep(v);
         }
@@ -103,8 +223,17 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
-export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSiteData {
-  const mergedSocials = { ...DEFAULT_SITE_DATA.socials, ...(raw.socials || {}) };
+export function normalizeSiteData(rawInput: Partial<PortfolioSiteData>): PortfolioSiteData {
+  const safeRawInput = isPlainRecord(rawInput)
+    ? (stripSensitiveAndInternalFields(
+        rawInput,
+        INTERNAL_DOC_META_KEYS
+      ) as Partial<PortfolioSiteData>)
+    : ({} as Partial<PortfolioSiteData>);
+  const raw = safeRawInput;
+
+  const rawSocials = isPlainRecord(raw.socials) ? raw.socials : {};
+  const mergedSocials = { ...DEFAULT_SITE_DATA.socials, ...rawSocials };
   if (!mergedSocials.behance) {
     mergedSocials.behance = DEFAULT_SITE_DATA.socials.behance;
   }
@@ -113,13 +242,15 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
   }
 
   const rawProjects = Array.isArray(raw.projects)
-    ? raw.projects
+    ? raw.projects.filter(isPlainRecord) as unknown as PortfolioProject[]
     : DEFAULT_SITE_DATA.projects;
   const resolvedProjects = isUntouchedLegacySamples(rawProjects)
     ? BEHANCE_RISHI_PROJECTS
     : rawProjects;
 
-  const rawTheme = raw.theme || ({} as Partial<PortfolioSiteData['theme']>);
+  const rawTheme = isPlainRecord(raw.theme)
+    ? (raw.theme as Partial<PortfolioSiteData['theme']>)
+    : ({} as Partial<PortfolioSiteData['theme']>);
   const isLegacyPresetColors =
     (!rawTheme.primaryColor || rawTheme.primaryColor === '#101C32') &&
     (!rawTheme.accentColor || rawTheme.accentColor === '#2864D8');
@@ -150,48 +281,75 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
       ? DEFAULT_SITE_DATA.heroIntro
       : raw.heroIntro;
 
-  const rawSkillIds = Array.isArray(raw.skills) ? raw.skills.map((s) => s.id) : [];
+  const rawSkillIds = Array.isArray(raw.skills)
+    ? raw.skills.filter(isPlainRecord).map((s) => String(s.id || ''))
+    : [];
   const isLegacySkillsDefault =
     rawSkillIds.length === 8 &&
     ['ps', 'ai', 'pr', 'ae', 'fg', 'cv', 'cd', 'ms'].every((id) =>
       rawSkillIds.includes(id)
     );
 
+  const rawInitiative: Partial<PortfolioSiteData['initiative']> = isPlainRecord(raw.initiative)
+    ? (raw.initiative as Partial<PortfolioSiteData['initiative']>)
+    : {};
+  const mergedInitiative = {
+    ...DEFAULT_SITE_DATA.initiative,
+    ...rawInitiative,
+    pillars: Array.isArray(rawInitiative.pillars)
+      ? rawInitiative.pillars.filter(isPlainRecord).map((p: Record<string, unknown>) => ({
+          title: typeof p.title === 'string' ? p.title : '',
+          detail: typeof p.detail === 'string' ? p.detail : '',
+        }))
+      : DEFAULT_SITE_DATA.initiative.pillars,
+  };
+
+  const rawCustomPages = Array.isArray(raw.customPages)
+    ? raw.customPages
+        .filter(isPlainRecord)
+        .map((pg) => ({
+          ...pg,
+          blocks: Array.isArray(pg.blocks) ? pg.blocks.filter(isPlainRecord) : [],
+        }))
+    : DEFAULT_SITE_DATA.customPages;
+
   return {
     ...DEFAULT_SITE_DATA,
     ...raw,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : DEFAULT_SITE_DATA.name,
     heroBadge: legacyHeroBadge,
     heroIntro: legacyHeroIntro,
     theme: resolvedTheme,
     sectionVisibility: {
       ...DEFAULT_SITE_DATA.sectionVisibility,
-      ...(raw.sectionVisibility || {}),
+      ...(isPlainRecord(raw.sectionVisibility) ? raw.sectionVisibility : {}),
     },
-    about: { ...DEFAULT_SITE_DATA.about, ...(raw.about || {}) },
-    initiative: { ...DEFAULT_SITE_DATA.initiative, ...(raw.initiative || {}) },
+    about: {
+      ...DEFAULT_SITE_DATA.about,
+      ...(isPlainRecord(raw.about) ? raw.about : {}),
+    },
+    initiative: mergedInitiative as PortfolioSiteData['initiative'],
     socials: mergedSocials,
     highlights: Array.isArray(raw.highlights)
-      ? raw.highlights
+      ? (raw.highlights.filter(isPlainRecord) as unknown as PortfolioSiteData['highlights'])
       : DEFAULT_SITE_DATA.highlights,
     projects: resolvedProjects,
     services: Array.isArray(raw.services)
-      ? raw.services
+      ? (raw.services.filter(isPlainRecord) as unknown as PortfolioSiteData['services'])
       : DEFAULT_SITE_DATA.services,
     learningTracks: Array.isArray(raw.learningTracks)
-      ? raw.learningTracks
+      ? (raw.learningTracks.filter(isPlainRecord) as unknown as PortfolioSiteData['learningTracks'])
       : DEFAULT_SITE_DATA.learningTracks,
     articles: Array.isArray(raw.articles)
-      ? raw.articles
+      ? (raw.articles.filter(isPlainRecord) as unknown as PortfolioSiteData['articles'])
       : DEFAULT_SITE_DATA.articles,
     skills:
       !Array.isArray(raw.skills) || isLegacySkillsDefault
         ? DEFAULT_SITE_DATA.skills
-        : raw.skills,
-    customPages: Array.isArray(raw.customPages)
-      ? raw.customPages
-      : DEFAULT_SITE_DATA.customPages,
+        : (raw.skills.filter(isPlainRecord) as unknown as PortfolioSiteData['skills']),
+    customPages: rawCustomPages as unknown as PortfolioSiteData['customPages'],
     uploadedFiles: Array.isArray(raw.uploadedFiles)
-      ? raw.uploadedFiles
+      ? (raw.uploadedFiles.filter(isPlainRecord) as unknown as PortfolioSiteData['uploadedFiles'])
       : DEFAULT_SITE_DATA.uploadedFiles,
   };
 }
@@ -199,45 +357,174 @@ export function normalizeSiteData(raw: Partial<PortfolioSiteData>): PortfolioSit
 export async function ensureMediaStored(
   dataUrl: string,
   ownerUid: string,
-  mediaCache: Map<string, string>
+  mediaCache: Map<string, string>,
+  sdkOps: FirestoreWriteSdkOps = defaultFirestoreWriteSdkOps
 ): Promise<string> {
-  if (!dataUrl.startsWith('data:')) {
+  const trimmed = typeof dataUrl === 'string' ? dataUrl.trim() : '';
+  if (!trimmed.toLowerCase().startsWith('data:')) {
     return dataUrl;
   }
 
-  if (dataUrl.length > MAX_MEDIA_DATA_URL_LENGTH) {
+  if (!ownerUid || !FIRESTORE_DOC_ID_RE.test(ownerUid)) {
+    throw new Error('Invalid ownerUid when persisting media asset.');
+  }
+
+  const safeDataUrl = getSafeResourceDataUrl(trimmed, { allowOfficeDocuments: true });
+  if (!safeDataUrl) {
+    throw new Error(
+      'Unsupported or malformed embedded file data. Only verified PDF, TXT, DOC, DOCX, PNG, JPEG, or WebP files can be stored.'
+    );
+  }
+
+  if (safeDataUrl.length < 10 || safeDataUrl.length > MAX_MEDIA_DATA_URL_LENGTH) {
     throw new Error(
       'File or image is too large for cloud sync (max ~650 KB binary). Please compress or choose a smaller file.'
     );
   }
 
-  const mediaId = hashStringFnv1a(dataUrl);
+  const normalizedDataUrl = safeDataUrl;
+  const mediaId = computeMediaId(normalizedDataUrl);
   const refUri = `${MEDIA_PREFIX}${mediaId}`;
+  const mimeType = extractMimeType(normalizedDataUrl);
+  if (mimeType.length < 3 || mimeType.length > 100) {
+    throw new Error(`Invalid MIME type "${mimeType}" for media asset "${mediaId}".`);
+  }
 
-  if (mediaCache.get(mediaId) === dataUrl) {
-    return refUri;
+  const inflightKey = `${sdkOps === defaultFirestoreWriteSdkOps ? 'default' : 'custom'}:${ownerUid}:${mediaId}`;
+  const existingWrite = pendingMediaWrites.get(inflightKey);
+  if (existingWrite) {
+    return existingWrite;
   }
 
   const mediaPath = `${PORTFOLIO_MEDIA_COLLECTION}/${mediaId}`;
-  const mediaDocRef = doc(db, PORTFOLIO_MEDIA_COLLECTION, mediaId);
+  const writePromise = (async (): Promise<string> => {
+    try {
+      // Never treat local mediaCache as proof of remote Firestore persistence;
+      // verify or create the remote portfolio_media doc atomically in a transaction.
+      await sdkOps.runTransaction(async (tx) => {
+        const existingSnap = await tx.getDoc(PORTFOLIO_MEDIA_COLLECTION, mediaId);
+        if (existingSnap.exists()) {
+          const existingData = existingSnap.data();
+          if (
+            existingData?.mediaId !== mediaId ||
+            existingData?.dataUrl !== normalizedDataUrl
+          ) {
+            throw new Error(
+              `Existing Firestore media doc "${mediaId}" has conflicting content and cannot be overwritten silently.`
+            );
+          }
+          return;
+        }
+        tx.setDoc(PORTFOLIO_MEDIA_COLLECTION, mediaId, {
+          mediaId,
+          ownerUid,
+          mimeType,
+          dataUrl: normalizedDataUrl,
+          createdAt: sdkOps.serverTimestamp(),
+          updatedAt: sdkOps.serverTimestamp(),
+        });
+      });
 
+      mediaCache.set(mediaId, normalizedDataUrl);
+      persistMediaEntryEverywhere(mediaId, normalizedDataUrl);
+      return refUri;
+    } catch (error) {
+      if (sdkOps === defaultFirestoreWriteSdkOps) {
+        handleFirestoreError(error, OperationType.WRITE, mediaPath);
+      }
+      throw error;
+    } finally {
+      pendingMediaWrites.delete(inflightKey);
+    }
+  })();
+
+  pendingMediaWrites.set(inflightKey, writePromise);
+  return writePromise;
+}
+
+/**
+ * Explicitly persists or verifies a backup media asset directly against Firestore
+ * without trusting local mediaCache. Rejects any mediaId / content-hash mismatch
+ * or conflicting remote document, and updates mediaCache only after Firestore persistence succeeds.
+ */
+export async function restoreMediaAssetToFirestore(
+  mediaId: string,
+  dataUrl: string,
+  ownerUid: string,
+  mediaCache: Map<string, string>,
+  sdkOps: FirestoreWriteSdkOps = defaultFirestoreWriteSdkOps
+): Promise<string> {
+  if (
+    typeof mediaId !== 'string' ||
+    !FIRESTORE_DOC_ID_RE.test(mediaId) ||
+    !MEDIA_ID_FORMAT_RE.test(mediaId)
+  ) {
+    throw new Error(`Invalid backup media ID "${String(mediaId)}" — expected canonical hash ID format.`);
+  }
+  if (typeof ownerUid !== 'string' || !FIRESTORE_DOC_ID_RE.test(ownerUid)) {
+    throw new Error('Invalid ownerUid for media restore.');
+  }
+
+  const trimmed = typeof dataUrl === 'string' ? dataUrl.trim() : '';
+  const safeDataUrl = getSafeResourceDataUrl(trimmed, { allowOfficeDocuments: true });
+  if (!safeDataUrl) {
+    throw new Error(
+      `Media asset "${mediaId}" failed MIME, Base64, or decoded file signature verification.`
+    );
+  }
+  if (safeDataUrl.length < 10 || safeDataUrl.length > MAX_MEDIA_DATA_URL_LENGTH) {
+    throw new Error(
+      `Media asset "${mediaId}" length (${safeDataUrl.length} chars) is outside Firestore limits.`
+    );
+  }
+
+  const expectedMediaId = computeMediaId(safeDataUrl);
+  if (expectedMediaId !== mediaId) {
+    throw new Error(
+      `Media ID mismatch: backup key "${mediaId}" does not match content hash "${expectedMediaId}".`
+    );
+  }
+
+  const mimeType = extractMimeType(safeDataUrl);
+  if (mimeType.length < 3 || mimeType.length > 100) {
+    throw new Error(`Invalid MIME type "${mimeType}" for media asset "${mediaId}".`);
+  }
+
+  const mediaPath = `${PORTFOLIO_MEDIA_COLLECTION}/${mediaId}`;
   try {
-    const existingSnap = await getDoc(mediaDocRef);
-    if (!existingSnap.exists()) {
-      await setDoc(mediaDocRef, {
+    // Always query and create atomically in Firestore; never trust mediaCache as proof of persistence.
+    await sdkOps.runTransaction(async (tx) => {
+      const existingSnap = await tx.getDoc(PORTFOLIO_MEDIA_COLLECTION, mediaId);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data();
+        if (
+          existingData?.mediaId !== mediaId ||
+          existingData?.dataUrl !== safeDataUrl
+        ) {
+          throw new Error(
+            `Existing Firestore document portfolio_media/${mediaId} does not match backup payload content.`
+          );
+        }
+        return;
+      }
+      tx.setDoc(PORTFOLIO_MEDIA_COLLECTION, mediaId, {
         mediaId,
         ownerUid,
-        mimeType: extractMimeType(dataUrl),
-        dataUrl,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+        mimeType,
+        dataUrl: safeDataUrl,
+        createdAt: sdkOps.serverTimestamp(),
+        updatedAt: sdkOps.serverTimestamp(),
       });
-    }
-    mediaCache.set(mediaId, dataUrl);
-    persistMediaEntryEverywhere(mediaId, dataUrl);
-    return refUri;
+    });
+
+    mediaCache.set(mediaId, safeDataUrl);
+    persistMediaEntryEverywhere(mediaId, safeDataUrl);
+    return `${MEDIA_PREFIX}${mediaId}`;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, mediaPath);
+    if (sdkOps === defaultFirestoreWriteSdkOps) {
+      handleFirestoreError(error, OperationType.WRITE, mediaPath);
+    }
+    throw error;
   }
 }
 
@@ -524,67 +811,176 @@ export async function hydrateSiteDataMedia(
 export async function saveSiteDataToFirestore(
   data: PortfolioSiteData,
   ownerUid: string,
-  mediaCache: Map<string, string>
+  mediaCache: Map<string, string>,
+  options: {
+    mediaConcurrency?: number;
+    sdkOps?: FirestoreWriteSdkOps;
+    precondition?: FirestoreWritePrecondition;
+  } = {}
 ): Promise<void> {
-  const extStr = (val: string) => ensureMediaStored(val, ownerUid, mediaCache);
+  if (!ownerUid || !FIRESTORE_DOC_ID_RE.test(ownerUid)) {
+    throw new Error('Invalid ownerUid when persisting site data.');
+  }
+  const sdkOps = options.sdkOps ?? defaultFirestoreWriteSdkOps;
+  const mediaConcurrency = options.mediaConcurrency ?? 5;
 
-  const [
-    portraitDataUrl,
-    cvDataUrl,
-    initiativeImageUrl,
-    projects,
-    articles,
-    customPages,
-    uploadedFiles,
-  ] = await Promise.all([
-    data.portraitDataUrl ? ensureMediaStored(data.portraitDataUrl, ownerUid, mediaCache) : Promise.resolve(null),
-    data.cvDataUrl ? ensureMediaStored(data.cvDataUrl, ownerUid, mediaCache) : Promise.resolve(null),
-    extStr(data.initiative.imageUrl),
-    Promise.all(
-      data.projects.slice(0, 40).map(async (p) => {
-        const { galleryImages: rawGallery, ...rest } = p;
-        const storedGallery = Array.isArray(rawGallery)
-          ? (
-              await Promise.all(
-                rawGallery
-                  .slice(0, 12)
-                  .filter(Boolean)
-                  .map(async (g) => clampString(await extStr(g), 400))
-              )
-            ).filter(Boolean)
-          : [];
-        return {
-          ...rest,
-          imageUrl: clampString(await extStr(p.imageUrl), 400),
-          ...(storedGallery.length > 0 ? { galleryImages: storedGallery } : {}),
-        };
-      })
-    ),
-    Promise.all(
-      data.articles.slice(0, 50).map(async (a) => ({
-        ...a,
-        imageUrl: clampString(await extStr(a.imageUrl), 400),
-      }))
-    ),
-    Promise.all(
-      data.customPages.slice(0, 20).map(async (page) => ({
-        ...page,
-        bannerImage: clampString(await extStr(page.bannerImage), 400),
-        blocks: await Promise.all(
-          page.blocks.map(async (blk) => ({
-            ...blk,
-            imageUrl: clampString(await extStr(blk.imageUrl), 400),
-          }))
-        ),
-      }))
-    ),
-    Promise.all(
-      data.uploadedFiles.slice(0, 40).map(async (f) => ({
-        ...f,
-        dataUrl: clampString(await extStr(f.dataUrl), 400),
-      }))
-    ),
-  ]);
+  // Enforce URL length constraints before dispatching any Firestore media writes
+  assertUrlWithinLimit(data.initiative?.platformUrl, 'initiative.platformUrl');
+  assertUrlWithinLimit(data.socials?.behance, 'socials.behance');
+  assertUrlWithinLimit(data.socials?.linkedin, 'socials.linkedin');
+  assertUrlWithinLimit(data.socials?.youtube, 'socials.youtube');
+  assertUrlWithinLimit(data.socials?.github, 'socials.github');
+  data.projects.slice(0, 40).forEach((p, idx) => {
+    assertUrlWithinLimit(p.externalUrl, `projects[${idx}].externalUrl`);
+  });
+
+  const mediaTasks: {
+    rawValue: string;
+    fieldLabel: string;
+    assign: (storedRef: string) => void;
+  }[] = [];
+
+  let storedPortraitUrl: string | null = null;
+  if (data.portraitDataUrl) {
+    mediaTasks.push({
+      rawValue: data.portraitDataUrl,
+      fieldLabel: 'portraitDataUrl',
+      assign: (ref) => {
+        storedPortraitUrl = ref || null;
+      },
+    });
+  }
+
+  let storedCvUrl: string | null = null;
+  if (data.cvDataUrl) {
+    mediaTasks.push({
+      rawValue: data.cvDataUrl,
+      fieldLabel: 'cvDataUrl',
+      assign: (ref) => {
+        storedCvUrl = ref || null;
+      },
+    });
+  }
+
+  let storedInitiativeImageUrl = '';
+  if (data.initiative?.imageUrl) {
+    mediaTasks.push({
+      rawValue: data.initiative.imageUrl,
+      fieldLabel: 'initiative.imageUrl',
+      assign: (ref) => {
+        storedInitiativeImageUrl = ref;
+      },
+    });
+  }
+
+  const projects = data.projects.slice(0, 40).map((p, idx) => {
+    const { galleryImages: rawGallery, ...rest } = p;
+    const targetGallery = Array.isArray(rawGallery)
+      ? rawGallery.slice(0, 12).filter(Boolean)
+      : [];
+    const storedGallery = new Array<string>(targetGallery.length).fill('');
+    const outProject = {
+      ...rest,
+      imageUrl: '',
+      ...(targetGallery.length > 0 ? { galleryImages: storedGallery } : {}),
+    };
+
+    if (p.imageUrl) {
+      mediaTasks.push({
+        rawValue: p.imageUrl,
+        fieldLabel: `projects[${idx}].imageUrl`,
+        assign: (ref) => {
+          outProject.imageUrl = ref;
+        },
+      });
+    }
+
+    targetGallery.forEach((g, gIdx) => {
+      mediaTasks.push({
+        rawValue: g,
+        fieldLabel: `projects[${idx}].galleryImages[${gIdx}]`,
+        assign: (ref) => {
+          storedGallery[gIdx] = ref;
+        },
+      });
+    });
+
+    return outProject;
+  });
+
+  const articles = data.articles.slice(0, 50).map((a, idx) => {
+    const outArt = { ...a, imageUrl: '' };
+    if (a.imageUrl) {
+      mediaTasks.push({
+        rawValue: a.imageUrl,
+        fieldLabel: `articles[${idx}].imageUrl`,
+        assign: (ref) => {
+          outArt.imageUrl = ref;
+        },
+      });
+    }
+    return outArt;
+  });
+
+  const customPages = data.customPages.slice(0, 20).map((page, pIdx) => {
+    const blocks = page.blocks.map((blk, bIdx) => {
+      const outBlk = { ...blk, imageUrl: '' };
+      if (blk.imageUrl) {
+        mediaTasks.push({
+          rawValue: blk.imageUrl,
+          fieldLabel: `customPages[${pIdx}].blocks[${bIdx}].imageUrl`,
+          assign: (ref) => {
+            outBlk.imageUrl = ref;
+          },
+        });
+      }
+      return outBlk;
+    });
+    const outPage = {
+      ...page,
+      bannerImage: '',
+      blocks,
+    };
+    if (page.bannerImage) {
+      mediaTasks.push({
+        rawValue: page.bannerImage,
+        fieldLabel: `customPages[${pIdx}].bannerImage`,
+        assign: (ref) => {
+          outPage.bannerImage = ref;
+        },
+      });
+    }
+    return outPage;
+  });
+
+  const uploadedFiles = data.uploadedFiles.slice(0, 40).map((f, fIdx) => {
+    const outFile = { ...f, dataUrl: '' };
+    if (f.dataUrl) {
+      mediaTasks.push({
+        rawValue: f.dataUrl,
+        fieldLabel: `uploadedFiles[${fIdx}].dataUrl`,
+        assign: (ref) => {
+          outFile.dataUrl = ref;
+        },
+      });
+    }
+    return outFile;
+  });
+
+  await runWithConcurrencyLimit(mediaTasks, mediaConcurrency, async (task) => {
+    const storedRef = await ensureMediaStored(task.rawValue, ownerUid, mediaCache, sdkOps);
+    task.assign(assertUrlWithinLimit(storedRef, task.fieldLabel));
+  });
+
+  const finalizedProjects = projects.map((p) => {
+    if (!p.galleryImages) return p;
+    const filteredGallery = p.galleryImages.filter(Boolean);
+    if (filteredGallery.length === 0) {
+      const { galleryImages: _empty, ...rest } = p;
+      return rest;
+    }
+    return { ...p, galleryImages: filteredGallery };
+  });
 
   const cleanPayload: Omit<StoredPortfolioSiteDoc, 'createdAt' | 'updatedAt'> = {
     schemaVersion: 1,
@@ -595,19 +991,21 @@ export async function saveSiteDataToFirestore(
     heroIntro: clampString(data.heroIntro, 600),
     brandStatement: clampString(data.brandStatement, 800),
     footerTagline: clampString(data.footerTagline, 200),
-    portraitDataUrl: portraitDataUrl ? clampString(portraitDataUrl, 400) : null,
+    portraitDataUrl: storedPortraitUrl
+      ? assertUrlWithinLimit(storedPortraitUrl, 'portraitDataUrl')
+      : null,
     cvFileName: data.cvFileName ? clampString(data.cvFileName, 180) : null,
-    cvDataUrl: cvDataUrl ? clampString(cvDataUrl, 400) : null,
+    cvDataUrl: storedCvUrl ? assertUrlWithinLimit(storedCvUrl, 'cvDataUrl') : null,
     theme: data.theme,
     sectionVisibility: data.sectionVisibility,
     highlights: data.highlights.slice(0, 10),
-    projects,
+    projects: finalizedProjects,
     services: data.services.slice(0, 25),
     about: data.about,
     learningTracks: data.learningTracks.slice(0, 15),
     initiative: {
       ...data.initiative,
-      imageUrl: clampString(initiativeImageUrl, 400),
+      imageUrl: assertUrlWithinLimit(storedInitiativeImageUrl, 'initiative.imageUrl'),
     },
     articles,
     skills: data.skills.slice(0, 30),
@@ -617,26 +1015,43 @@ export async function saveSiteDataToFirestore(
   };
 
   const sanitizedPayload = stripUndefinedDeep(cleanPayload);
-
   const docPath = `${PORTFOLIO_SITE_COLLECTION}/${PORTFOLIO_SITE_DOC_ID}`;
-  const siteRef = doc(db, PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID);
+  const estimatedBytes = measureFirestoreDocUtf8Bytes(
+    {
+      ...sanitizedPayload,
+      createdAt: '1970-01-01T00:00:00.000Z',
+      updatedAt: '1970-01-01T00:00:00.000Z',
+    },
+    docPath
+  );
+  if (estimatedBytes > SAFE_FIRESTORE_DOC_BYTES) {
+    throw new Error(
+      `Site document size (${estimatedBytes.toLocaleString()} UTF-8 bytes) exceeds Firestore's ${SAFE_FIRESTORE_DOC_BYTES.toLocaleString()}-byte safety limit.`
+    );
+  }
 
   try {
-    const existingSnap = await getDoc(siteRef);
-    if (!existingSnap.exists()) {
-      await setDoc(siteRef, {
-        ...sanitizedPayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      const { ownerUid: _omitOwner, ...updatableFields } = sanitizedPayload;
-      await updateDoc(siteRef, {
-        ...updatableFields,
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await sdkOps.runTransaction(async (tx) => {
+      const existingSnap = await tx.getDoc(PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID);
+      options.precondition?.(existingSnap, docPath);
+      if (!existingSnap.exists()) {
+        tx.setDoc(PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID, {
+          ...sanitizedPayload,
+          createdAt: sdkOps.serverTimestamp(),
+          updatedAt: sdkOps.serverTimestamp(),
+        });
+      } else {
+        const { ownerUid: _omitOwner, ...updatableFields } = sanitizedPayload;
+        tx.updateDoc(PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID, {
+          ...updatableFields,
+          updatedAt: sdkOps.serverTimestamp(),
+        });
+      }
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, docPath);
+    if (sdkOps === defaultFirestoreWriteSdkOps) {
+      handleFirestoreError(error, OperationType.WRITE, docPath);
+    }
+    throw error;
   }
 }
