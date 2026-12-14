@@ -1,42 +1,75 @@
+export interface SafeExternalUrlOptions {
+  requireHttps?: boolean;
+}
+
 /**
- * Validates and normalizes external web URLs so only http:// or https:// destinations
- * can be rendered as clickable anchors. Rejects javascript:, data:, vbscript:, etc.
+ * Validates and normalizes external web URLs so only safe HTTP(S) destinations
+ * can be rendered as clickable anchors. Rejects javascript:, data:, file:, blob:,
+ * protocol-relative URLs, control-character obfuscation, embedded credentials,
+ * and arbitrary scheme-less filenames.
  */
-export function getSafeExternalUrl(rawUrl?: string | null): string {
-  const trimmed = (rawUrl || '').trim();
-  if (!trimmed) return '';
+export function getSafeExternalUrl(
+  rawUrl?: string | null,
+  options: SafeExternalUrlOptions = {}
+): string {
+  if (typeof rawUrl !== 'string') return '';
 
-  // Reject explicit non-http(s) schemes (e.g. javascript:, data:, vbscript:, mailto:, tel:)
-  const schemeMatch = trimmed.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
-  if (schemeMatch) {
-    const scheme = schemeMatch[1].toLowerCase();
-    if (scheme !== 'http' && scheme !== 'https') {
-      return '';
-    }
-  }
-
-  // Reject protocol-relative or whitespace/control-char obfuscated strings
-  if (trimmed.startsWith('//') || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+  // Reject any control characters (newlines, tabs, null bytes, etc.) anywhere in input
+  if (/[\u0000-\u001F\u007F]/.test(rawUrl)) {
     return '';
   }
 
-  const candidate =
-    trimmed.startsWith('http://') || trimmed.startsWith('https://')
-      ? trimmed
-      : `https://${trimmed}`;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+
+  // Reject protocol-relative or backslash-prefixed URLs
+  if (trimmed.startsWith('//') || trimmed.startsWith('\\\\')) {
+    return '';
+  }
+
+  // Require explicit http:// or https:// scheme (never blindly prepend https://)
+  const schemeMatch = trimmed.match(/^(https?):\/\//i);
+  if (!schemeMatch) {
+    return '';
+  }
+
+  // Reject authority containing embedded credentials (@) or backslashes before path/query/hash
+  const withoutScheme = trimmed.slice(schemeMatch[0].length);
+  const authority = withoutScheme.split(/[/?#]/)[0] || '';
+  if (!authority || authority.includes('@') || authority.includes('\\')) {
+    return '';
+  }
 
   try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    const parsed = new URL(trimmed);
+    const isHttps = parsed.protocol === 'https:';
+    const isHttp = parsed.protocol === 'http:';
+
+    if (options.requireHttps ? !isHttps : !isHttps && !isHttp) {
       return '';
     }
-    if (!parsed.hostname || !parsed.hostname.includes('.')) {
+    if (parsed.username || parsed.password) {
+      return '';
+    }
+    if (
+      !parsed.hostname ||
+      !parsed.hostname.includes('.') ||
+      parsed.hostname.startsWith('.') ||
+      parsed.hostname.endsWith('.')
+    ) {
       return '';
     }
     return parsed.toString();
   } catch {
     return '';
   }
+}
+
+/**
+ * Strictly validates external HTTPS resource URLs (rejects http:// and unsafe schemes).
+ */
+export function getSafeHttpsUrl(rawUrl?: string | null): string {
+  return getSafeExternalUrl(rawUrl, { requireHttps: true });
 }
 
 /**
