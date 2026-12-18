@@ -28,8 +28,8 @@ import {
   OperationType,
   auth,
   db,
-  handleFirestoreError,
-  verifyOwnerAccess,
+  reportSnapshotListenerError,
+  verifyOwnerAccessStatus,
 } from './firebase';
 import {
   PORTFOLIO_SITE_COLLECTION,
@@ -81,6 +81,7 @@ import type { EditorTab } from './components/ContentStudioModal';
 import type { CropShape } from './components/ImageEditorModal';
 import { usePageSeo } from './utils/seo';
 import { trackPageView } from './utils/analytics';
+import { getSafeResourceHref, triggerSafeDocumentDownload } from './utils/resourceDownload';
 
 const ContentStudioModal = lazy(() =>
   import('./components/ContentStudioModal').then((m) => ({ default: m.ContentStudioModal }))
@@ -299,6 +300,7 @@ export default function App() {
   // Normalized multi-collection CMS state (null = collection not yet seeded in Firestore)
   const [firestoreProjects, setFirestoreProjects] = useState<PortfolioProject[] | null>(null);
   const [firestoreArticles, setFirestoreArticles] = useState<CmsArticle[] | null>(null);
+  const [articlesLoaded, setArticlesLoaded] = useState<boolean>(false);
   const [firestoreLoksewa, setFirestoreLoksewa] = useState<LoksewaNote[] | null>(null);
   const [firestoreNrb, setFirestoreNrb] = useState<NrbNote[] | null>(null);
   const [firestoreResources, setFirestoreResources] = useState<StudyResource[] | null>(null);
@@ -379,9 +381,18 @@ export default function App() {
         return;
       }
 
-      void verifyOwnerAccess(user).then(async (authorized) => {
+      void verifyOwnerAccessStatus(user).then(async (accessStatus) => {
         if (!active || seq !== authCheckSeqRef.current) return;
-        if (!authorized) {
+        if (accessStatus === 'transient_error') {
+          // Fail closed for owner privileges while preserving the underlying Google Auth session during offline hiccups.
+          setAuthUser(user);
+          setIsOwner(false);
+          setStudioState((prev) => ({ ...prev, open: false }));
+          setQuickImageEditor(null);
+          setAuthReady(true);
+          return;
+        }
+        if (accessStatus !== 'authorized') {
           await signOut(auth);
           if (!active || seq !== authCheckSeqRef.current) return;
           setAuthUser(null);
@@ -406,10 +417,15 @@ export default function App() {
   useEffect(() => {
     const sitePath = `${PORTFOLIO_SITE_COLLECTION}/${PORTFOLIO_SITE_DOC_ID}`;
     const siteRef = doc(db, PORTFOLIO_SITE_COLLECTION, PORTFOLIO_SITE_DOC_ID);
+    let active = true;
+    let snapshotSeq = 0;
 
     const unsubscribe = onSnapshot(
       siteRef,
       (snapshot) => {
+        const seq = ++snapshotSeq;
+        const isCurrentSnapshot = () => active && seq === snapshotSeq;
+
         if (snapshot.exists()) {
           cloudDocExistsRef.current = true;
           const normalized = normalizeSiteData(snapshot.data() as Partial<PortfolioSiteData>);
@@ -429,6 +445,7 @@ export default function App() {
           // Tier 1: Hero portrait (1 doc, IndexedDB-backed)
           void resolvePortraitOnly(normalized.portraitDataUrl, mediaCache)
             .then((resolvedPortrait) => {
+              if (!isCurrentSnapshot()) return;
               setIsPortraitLoading(false);
               saveFastPortraitLocally(resolvedPortrait);
               setSiteData((prev) => {
@@ -437,13 +454,15 @@ export default function App() {
                 return updated;
               });
             })
-            .catch(() => {
-              setIsPortraitLoading(false);
+            .catch((err) => {
+              if (isCurrentSnapshot()) setIsPortraitLoading(false);
+              console.error('Failed to resolve portrait reference:', err);
             });
 
           // Tier 2: Visible cover images & article thumbnails BEFORE gallery images
           void hydrateCoverImagesOnly(normalized, mediaCache)
             .then((coversHydrated) => {
+              if (!isCurrentSnapshot()) return;
               setIsPortraitLoading(false);
               setSiteData((prev) => {
                 const merged: PortfolioSiteData = {
@@ -459,13 +478,15 @@ export default function App() {
                 return merged;
               });
             })
-            .catch(() => {
-              setIsPortraitLoading(false);
+            .catch((err) => {
+              if (isCurrentSnapshot()) setIsPortraitLoading(false);
+              console.error('Failed to resolve cover images:', err);
             });
 
           // Tier 3: Gallery images & custom pages in background
           void hydrateVisualMediaOnly(normalized, mediaCache)
             .then((visualHydrated) => {
+              if (!isCurrentSnapshot()) return;
               setIsPortraitLoading(false);
               setSiteData((prev) => {
                 const merged: PortfolioSiteData = {
@@ -477,19 +498,21 @@ export default function App() {
                 return merged;
               });
             })
-            .catch(() => {
-              setIsPortraitLoading(false);
+            .catch((err) => {
+              if (isCurrentSnapshot()) setIsPortraitLoading(false);
+              console.error('Failed to resolve visual media:', err);
             });
 
           // Tier 4: Heavy CV / Resource Vault PDFs last
           void hydrateSiteDataMedia(normalized, mediaCache)
             .then((hydrated) => {
+              if (!isCurrentSnapshot()) return;
               setIsPortraitLoading(false);
               setSiteData(hydrated);
               savePublicCache(hydrated);
             })
             .catch((err) => {
-              setIsPortraitLoading(false);
+              if (isCurrentSnapshot()) setIsPortraitLoading(false);
               console.error('Failed to resolve media references:', err);
             });
         } else {
@@ -497,17 +520,24 @@ export default function App() {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, sitePath);
+        setIsPortraitLoading(false);
+        reportSnapshotListenerError(error, OperationType.GET, sitePath);
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [mediaCache]);
 
   // Subscribe to normalized multi-collection CMS datasets
   useEffect(() => {
     const unsubProjects = subscribeProjectsCollection(isOwner, mediaCache, setFirestoreProjects);
-    const unsubArticles = subscribeArticlesCollection(isOwner, mediaCache, setFirestoreArticles);
+    const unsubArticles = subscribeArticlesCollection(isOwner, mediaCache, (items) => {
+      setFirestoreArticles(items);
+      setArticlesLoaded(true);
+    });
     const unsubLoksewa = subscribeLoksewaCollection(isOwner, setFirestoreLoksewa);
     const unsubNrb = subscribeNrbCollection(isOwner, setFirestoreNrb);
     const unsubResources = subscribeResourcesCollection(isOwner, mediaCache, setFirestoreResources);
@@ -709,13 +739,12 @@ export default function App() {
   };
 
   const handleDownloadCvAction = () => {
-    if (siteData.cvDataUrl && siteData.cvFileName) {
-      const link = document.createElement('a');
-      link.href = siteData.cvDataUrl;
-      link.download = siteData.cvFileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+    const safeCvHref = getSafeResourceHref(siteData.cvDataUrl, { allowOfficeDocuments: true });
+    if (safeCvHref && siteData.cvFileName) {
+      const result = triggerSafeDocumentDownload(safeCvHref, siteData.cvFileName);
+      if (!result.ok) {
+        setCvModalOpen(true);
+      }
     } else {
       setCvModalOpen(true);
     }
@@ -967,6 +996,7 @@ export default function App() {
               element={
                 <ArticleReaderPage
                   articles={resolvedArticles}
+                  isLoading={!articlesLoaded}
                   isOwner={isOwner}
                   onEditArticle={() => navigate('/admin/dashboard?tab=articles')}
                 />

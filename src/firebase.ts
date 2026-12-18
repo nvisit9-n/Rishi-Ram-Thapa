@@ -285,6 +285,28 @@ export function handleSnapshotListenerError(
   handleFirestoreError(error, operationType, path);
 }
 
+/**
+ * Safely reports snapshot listener errors inside Firestore `onSnapshot` observer
+ * callbacks without letting `permission-denied` or schema errors escape as uncaught
+ * exceptions while still logging structured diagnostic context via `handleFirestoreError`.
+ */
+export function reportSnapshotListenerError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): boolean {
+  try {
+    handleSnapshotListenerError(error, operationType, path);
+    return true;
+  } catch (diagnosticErr) {
+    console.warn(
+      `Firestore listener stopped cleanly after security/schema error (${operationType} ${path || ''}).`,
+      diagnosticErr instanceof Error ? diagnosticErr.message : String(diagnosticErr)
+    );
+    return false;
+  }
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
