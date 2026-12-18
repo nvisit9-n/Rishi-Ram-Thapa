@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   BookOpen,
   BookOpenCheck,
@@ -19,12 +20,17 @@ import {
 import { RESOURCE_CATEGORIES, StudyResource } from '../data/knowledgeDefaults';
 import { UploadedFileItem } from '../data/siteData';
 import { usePageSeo } from '../utils/seo';
-import { getSafeExternalUrl } from '../utils/url';
+import { getSafeHttpsUrl } from '../utils/url';
 import {
+  ResourcePreviewKind,
   getResourcePreviewKind,
+  getSafeResourceHref,
+  isUnresolvedMediaRef,
+  openValidatedPdfInNewTab,
   triggerStudyResourceDownload,
 } from '../utils/resourceDownload';
 import { PageBreadcrumbs } from '../components/PageBreadcrumbs';
+import { ResilientImage } from '../components/ResilientImage';
 
 interface ResourcesPageProps {
   resources: StudyResource[];
@@ -33,11 +39,13 @@ interface ResourcesPageProps {
   onManageResources: () => void;
 }
 
-const PREVIEW_TYPE_LABEL: Record<'pdf' | 'image' | 'text' | 'external', string> = {
+const PREVIEW_TYPE_LABEL: Record<ResourcePreviewKind, string> = {
   pdf: 'PDF',
   image: 'Image',
   external: 'External Link',
   text: 'Study Sheet',
+  syncing: 'Syncing File',
+  invalid: 'Restricted Link',
 };
 
 export function ResourcesPage({
@@ -148,7 +156,32 @@ export function ResourcesPage({
     }, 2200);
   };
 
+  const handleOpenUploadedPdf = (item: StudyResource) => {
+    const result = openValidatedPdfInNewTab(item.mediaRef);
+    if (!result.ok) {
+      setDownloadError(result.message || 'Unable to open PDF preview.');
+      return;
+    }
+    setDownloadError(null);
+  };
+
   const previewKind = previewResource ? getResourcePreviewKind(previewResource) : null;
+  const previewIsSyncing = previewResource ? isUnresolvedMediaRef(previewResource.mediaRef) : false;
+  const previewSafeHref = previewResource
+    ? getSafeResourceHref(previewResource.mediaRef, { allowOfficeDocuments: true })
+    : '';
+  const previewSafeExternalUrl = previewResource ? getSafeHttpsUrl(previewResource.mediaRef) : '';
+  const previewIsVerifiedDataPdf = Boolean(
+    previewSafeHref && previewSafeHref.startsWith('data:application/pdf;base64,')
+  );
+  const previewExternalHost = useMemo(() => {
+    if (!previewSafeExternalUrl) return '';
+    try {
+      return new URL(previewSafeExternalUrl).hostname;
+    } catch {
+      return '';
+    }
+  }, [previewSafeExternalUrl]);
 
   return (
     <div className="bg-white dark:bg-[#071021] min-h-[75vh] transition-colors">
@@ -346,6 +379,8 @@ export function ResourcesPage({
                         <ImageIcon className="w-4 h-4" aria-hidden="true" />
                       ) : kind === 'external' ? (
                         <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                      ) : kind === 'invalid' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                       ) : (
                         <FileText className="w-4 h-4" aria-hidden="true" />
                       )}
@@ -513,22 +548,80 @@ export function ResourcesPage({
 
             {/* Modal Body */}
             <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
-              {previewKind === 'pdf' && previewResource.mediaRef && !previewResource.mediaRef.startsWith('media://') ? (
-                <div className="space-y-3">
-                  <div className="text-xs text-[#64748B] dark:text-slate-400">
-                    File: <span className="font-mono">{previewResource.fileName}</span>
+              {previewKind === 'invalid' ? (
+                <div
+                  role="alert"
+                  className="p-5 sm:p-6 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-md space-y-2 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
+                >
+                  <div className="font-bold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Resource Link Blocked for Security</span>
                   </div>
-                  <iframe
-                    title={`Preview of ${previewResource.title}`}
-                    src={previewResource.mediaRef}
-                    className="w-full h-[55vh] rounded border border-[#E8EDF4] dark:border-slate-800 bg-slate-50 dark:bg-[#071021]"
-                  />
+                  <p className="leading-relaxed">
+                    This resource reference is not a verified HTTPS destination or supported document format, so preview and direct download are disabled.
+                  </p>
                 </div>
-              ) : previewKind === 'image' && previewResource.mediaRef ? (
+              ) : previewKind === 'syncing' || previewIsSyncing ? (
+                <div className="p-5 sm:p-6 bg-[var(--surface-soft)] dark:bg-[#071021] border border-[#E8EDF4] dark:border-slate-800 rounded-md space-y-3">
+                  <div className="text-xs font-mono text-[var(--brand-accent)] dark:text-blue-400">
+                    Syncing Cloud Resource
+                  </div>
+                  <p className="text-sm text-[#252B36] dark:text-slate-200 leading-relaxed">
+                    This file is still loading from cloud storage. Close and reopen in a moment once sync finishes.
+                  </p>
+                </div>
+              ) : previewKind === 'pdf' && previewIsVerifiedDataPdf ? (
+                <div className="p-5 sm:p-6 bg-[var(--surface-soft)] dark:bg-[#071021] border border-[#E8EDF4] dark:border-slate-800 rounded-md space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#64748B] dark:text-slate-400">
+                    <span>Verified Uploaded PDF · {previewResource.fileName}</span>
+                    <span>{previewResource.sizeLabel}</span>
+                  </div>
+                  <p className="text-sm sm:text-base text-[#252B36] dark:text-slate-200 leading-[1.8] break-words">
+                    {previewResource.description || 'Verified PDF study document ready to open or download.'}
+                  </p>
+                  <div className="pt-3 border-t border-[#E8EDF4] dark:border-slate-800 flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenUploadedPdf(previewResource)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-semibold text-[var(--brand-primary)] dark:text-white bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-700 rounded-md hover:border-[var(--brand-accent)]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
+                      <span>Open PDF in New Tab</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(previewResource)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-md hover:opacity-95"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Download PDF</span>
+                    </button>
+                  </div>
+                </div>
+              ) : previewSafeExternalUrl && previewKind !== 'image' ? (
+                <div className="p-5 sm:p-6 bg-[var(--surface-soft)] dark:bg-[#071021] border border-[#E8EDF4] dark:border-slate-800 rounded-md space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#64748B] dark:text-slate-400">
+                    <span>External HTTPS Resource{previewExternalHost ? ` · ${previewExternalHost}` : ''}</span>
+                    <span>{previewResource.fileName || previewResource.sizeLabel}</span>
+                  </div>
+                  <p className="text-sm sm:text-base text-[#252B36] dark:text-slate-200 leading-[1.8] break-words">
+                    {previewResource.description}
+                  </p>
+                  <div className="pt-3 border-t border-[#E8EDF4] dark:border-slate-800 text-xs text-[#64748B] dark:text-slate-400 grid grid-cols-1 sm:grid-cols-2 gap-2 tabular-nums">
+                    <div>Subject Area: {previewResource.subjectArea}</div>
+                    <div>Last Updated: {previewResource.uploadedAt}</div>
+                  </div>
+                  <p className="text-xs text-[#64748B] dark:text-slate-400">
+                    External files open directly on the source domain in a new tab rather than embedding inside the page.
+                  </p>
+                </div>
+              ) : previewKind === 'image' && previewSafeHref && !previewIsSyncing ? (
                 <div className="bg-[var(--surface-soft)] dark:bg-[#071021] border border-[#E8EDF4] dark:border-slate-800 rounded-md p-3 flex justify-center">
-                  <img
-                    src={previewResource.mediaRef}
+                  <ResilientImage
+                    src={previewSafeHref}
                     alt={previewResource.title}
+                    fallbackLabel={`${previewResource.title} — Image could not be displayed inline`}
+                    naturalAspect
                     className="max-h-[55vh] w-auto object-contain rounded"
                   />
                 </div>
@@ -559,9 +652,9 @@ export function ResourcesPage({
               </button>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {previewKind === 'external' && getSafeExternalUrl(previewResource.mediaRef) && (
+                {previewSafeExternalUrl && (
                   <a
-                    href={getSafeExternalUrl(previewResource.mediaRef)}
+                    href={previewSafeExternalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-semibold text-[var(--brand-primary)] dark:text-slate-200 border border-[#E8EDF4] dark:border-slate-700 rounded-md hover:border-[var(--brand-accent)]"
@@ -571,16 +664,22 @@ export function ResourcesPage({
                   </a>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => handleDownload(previewResource)}
-                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[38px] text-xs font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 rounded-md transition-opacity"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {previewKind === 'text' ? 'Download Study Sheet (.txt)' : 'Download File'}
-                  </span>
-                </button>
+                {previewKind !== 'invalid' && previewKind !== 'syncing' && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownload(previewResource)}
+                    className="inline-flex items-center gap-2 px-4 py-2 min-h-[38px] text-xs font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 rounded-md transition-opacity"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {previewKind === 'text' && !previewSafeHref
+                        ? 'Download Study Sheet (.txt)'
+                        : previewSafeExternalUrl
+                        ? 'Open Resource'
+                        : 'Download File'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
