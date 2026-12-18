@@ -24,6 +24,7 @@ import {
   estimateReadTime,
 } from '../data/knowledgeDefaults';
 import { usePageSeo } from '../utils/seo';
+import { getSafeExternalUrl } from '../utils/url';
 import { triggerStudyResourceDownload } from '../utils/resourceDownload';
 import { EditorialProse } from '../components/EditorialProse';
 import { PageBreadcrumbs } from '../components/PageBreadcrumbs';
@@ -43,15 +44,6 @@ function resolveReadTime(article: CmsArticle): string {
   const body = article.body?.trim();
   if (!body) return article.readTime?.trim() || '';
   return article.readTime?.trim() || estimateReadTime(body);
-}
-
-function isSafeExternalUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url, 'https://www.rishiramthapa.com.np');
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
 }
 
 export function PublicationsHubPage({
@@ -738,12 +730,14 @@ export function PublicationsHubPage({
 
 interface ArticleReaderPageProps {
   articles: CmsArticle[];
+  isLoading?: boolean;
   isOwner: boolean;
   onEditArticle: () => void;
 }
 
 export function ArticleReaderPage({
   articles,
+  isLoading = false,
   isOwner,
   onEditArticle,
 }: ArticleReaderPageProps) {
@@ -756,6 +750,8 @@ export function ArticleReaderPage({
   );
 
   const article = visiblePool.find((a) => a.slug === slug);
+  const isInitialLoading = !article && isLoading;
+  const isConfirmedMissing = !article && !isLoading;
 
   const parentSection =
     article?.section === 'knowledge'
@@ -765,12 +761,17 @@ export function ArticleReaderPage({
   usePageSeo({
     title: article
       ? article.seoTitle || `${article.title} | Rishi Ram Thapa`
+      : isInitialLoading
+      ? 'Loading Publication... | Rishi Ram Thapa'
       : 'Article Not Found | Rishi Ram Thapa',
     description: article
       ? article.seoDescription || article.excerpt
+      : isInitialLoading
+      ? 'Loading publication from Rishi Ram Thapa Knowledge Hub and Insights.'
       : 'Requested publication was not found.',
     path: `/blog/${slug || ''}`,
     ogType: article ? 'article' : 'website',
+    noIndex: isConfirmedMissing,
     breadcrumbs: [
       { name: 'Home', path: '/' },
       { name: parentSection.label, path: parentSection.to },
@@ -787,6 +788,24 @@ export function ArticleReaderPage({
         }
       : undefined,
   });
+
+  if (isInitialLoading) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-6" aria-busy="true">
+        <div className="h-4 w-40 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+        <div className="h-9 w-3/4 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+        <div className="h-5 w-1/2 rounded bg-slate-100 dark:bg-slate-800/70 animate-pulse" />
+        <div className="space-y-3 pt-4">
+          <div className="h-4 w-full rounded bg-slate-100 dark:bg-slate-800/70 animate-pulse" />
+          <div className="h-4 w-11/12 rounded bg-slate-100 dark:bg-slate-800/70 animate-pulse" />
+          <div className="h-4 w-4/5 rounded bg-slate-100 dark:bg-slate-800/70 animate-pulse" />
+        </div>
+        <p className="text-xs font-mono text-[#64748B] dark:text-slate-400">
+          Loading publication...
+        </p>
+      </div>
+    );
+  }
 
   if (!article) {
     return (
@@ -871,7 +890,9 @@ export function ArticleReaderPage({
     }
   };
 
-  const validReferences = article.references.filter((ref) => isSafeExternalUrl(ref.url));
+  const validReferences = article.references
+    .map((ref) => ({ ...ref, url: getSafeExternalUrl(ref.url) }))
+    .filter((ref) => Boolean(ref.url));
 
   return (
     <article className="bg-white dark:bg-[#071021] py-8 sm:py-12 lg:py-14 transition-colors">

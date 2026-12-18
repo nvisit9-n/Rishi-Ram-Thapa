@@ -2,7 +2,12 @@ import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import { Lock, ShieldCheck } from 'lucide-react';
-import { auth, getFirebaseSecurityPosture, googleProvider, verifyOwnerAccess } from '../firebase';
+import {
+  auth,
+  getFirebaseSecurityPosture,
+  googleProvider,
+  verifyOwnerAccessStatus,
+} from '../firebase';
 import { usePageSeo } from '../utils/seo';
 import { appendAdminAuditEntry } from '../utils/securityGuards';
 
@@ -32,8 +37,14 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
     setLoading(true);
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      const authorized = await verifyOwnerAccess(result.user);
-      if (!authorized) {
+      const accessStatus = await verifyOwnerAccessStatus(result.user);
+      if (accessStatus === 'transient_error') {
+        setError(
+          'Firestore is temporarily unreachable to verify admin access. Please check your internet connection and try again.'
+        );
+        return;
+      }
+      if (accessStatus !== 'authorized') {
         await signOut(auth);
         setError('Access denied. This Google account is not authorized to administer this site.');
         return;

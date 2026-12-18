@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Mail, MapPin, ShieldCheck } from 'lucide-react';
 import { SocialLinks } from '../data/siteData';
@@ -6,7 +6,10 @@ import { submitContactInquiry } from '../services/cmsSync';
 import { usePageSeo } from '../utils/seo';
 import { SocialIcons } from '../components/SocialIcons';
 import {
+  CONTACT_HONEYPOT_FIELD_NAME,
   checkContactThrottle,
+  getSafeContactErrorMessage,
+  isHoneypotTriggered,
   recordContactSubmission,
   sanitizePlainText,
 } from '../utils/securityGuards';
@@ -66,6 +69,7 @@ export function ContactPage({
   const [message, setMessage] = useState('');
   const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submitInFlightRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedDetails, setSubmittedDetails] = useState<{
     senderName: string;
@@ -76,10 +80,13 @@ export function ContactPage({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitInFlightRef.current || submitting) {
+      return;
+    }
     setError(null);
 
-    if (honeypot.trim().length > 0) {
-      setError('Unable to verify your submission. Please try again.');
+    if (isHoneypotTriggered(honeypot)) {
+      setError('Unable to process this submission. Please refresh the page and try again.');
       return;
     }
 
@@ -105,6 +112,7 @@ export function ContactPage({
       return;
     }
 
+    submitInFlightRef.current = true;
     setSubmitting(true);
     try {
       await submitContactInquiry({
@@ -124,12 +132,10 @@ export function ContactPage({
       setSubject('');
       setMessage('');
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to send your message right now. Please try again shortly.'
-      );
+      console.error('Contact form submission failed:', err);
+      setError(getSafeContactErrorMessage(err));
     } finally {
+      submitInFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -291,14 +297,23 @@ export function ContactPage({
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-5">
-                  <div className="sr-only" aria-hidden="true">
-                    <label htmlFor="c-company-website">Website</label>
+                  <div
+                    aria-hidden="true"
+                    className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden opacity-0 pointer-events-none"
+                  >
                     <input
-                      id="c-company-website"
-                      name="companyWebsite"
+                      id="c-hp-x9k2"
+                      name={CONTACT_HONEYPOT_FIELD_NAME}
                       type="text"
                       tabIndex={-1}
+                      aria-hidden="true"
+                      aria-label="Leave blank"
                       autoComplete="off"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-bwignore="true"
+                      data-dashlane-ignore="true"
+                      data-form-type="other"
                       value={honeypot}
                       onChange={(e) => setHoneypot(e.target.value)}
                     />
