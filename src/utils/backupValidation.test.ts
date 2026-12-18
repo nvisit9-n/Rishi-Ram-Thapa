@@ -10,6 +10,7 @@ import {
   OperationType,
   handleSnapshotListenerError,
   isTransientFirestoreNetworkError,
+  reportSnapshotListenerError,
   resolveAppCheckConfig,
 } from '../firebase';
 import defaultAppletConfig from '../../firebase-applet-config.json';
@@ -20,6 +21,7 @@ import {
 import {
   COLLECTIONS,
   createSnapshotSequenceGuard,
+  submitContactInquiry,
   upsertArticleRecord,
   upsertLoksewaRecord,
   upsertMcqRecord,
@@ -27,6 +29,14 @@ import {
   upsertProjectRecord,
   upsertResourceRecord,
 } from '../services/cmsSync';
+import {
+  CONTACT_HONEYPOT_FIELD_NAME,
+  ContactValidationError,
+  checkContactThrottle,
+  getSafeContactErrorMessage,
+  isHoneypotTriggered,
+  sanitizePlainText,
+} from './securityGuards';
 import {
   FirestoreDocSnapshotLike,
   FirestoreTransactionOps,
@@ -2138,6 +2148,149 @@ export async function runBackupSecurityTestSuite(): Promise<{ passed: number; to
       localCfg.isLocalDevHost && localCfg.debugToken === true && localCfg.provider === 'enterprise',
       'localhost preserves debug token opt-in for local App Check testing'
     );
+  });
+
+  await test('CONTACT FORM (Honeypot, Throttle & Sanitization): Non-semantic honeypot prevents profile autofill heuristics while catching bots', async () => {
+    const lowerName = CONTACT_HONEYPOT_FIELD_NAME.toLowerCase();
+    for (const badToken of ['website', 'company', 'url', 'email', 'phone', 'name', 'address']) {
+      assert(!lowerName.includes(badToken), `honeypot field name must not include "${badToken}"`);
+    }
+    assert(!isHoneypotTriggered(''), 'empty honeypot does not trigger');
+    assert(!isHoneypotTriggered('   \t\n '), 'whitespace-only honeypot does not trigger');
+    assert(isHoneypotTriggered('https://spam.example'), 'bot-filled honeypot triggers rejection');
+
+    assert(
+      sanitizePlainText('  Hello\u0000\u0007\nWorld  ', 50) === 'Hello\nWorld',
+      'sanitizePlainText strips control bytes while keeping newlines'
+    );
+
+    const now = 1_700_000_000_000;
+    assert(checkContactThrottle(now, []).allowed, 'first submission allowed');
+    assert(!checkContactThrottle(now, [now - 5_000]).allowed, 'rapid submission within 45s blocked');
+    assert(
+      !checkContactThrottle(now, [
+        now - 100_000,
+        now - 200_000,
+        now - 300_000,
+        now - 400_000,
+        now - 500_000,
+      ]).allowed,
+      'hourly cap of 5 submissions enforced'
+    );
+  });
+
+  await test('CONTACT FORM (Error Sanitization): Raw Firestore JSON errors never leak paths or authInfo to visitors', async () => {
+    const rawPermJson = JSON.stringify({
+      error: 'Missing or insufficient permissions.',
+      authInfo: { isSignedIn: false, emailVerified: false, isAnonymous: false },
+      operationType: 'create',
+      path: 'contact_messages/msg-secret-123',
+    });
+    const permMsg = getSafeContactErrorMessage(new Error(rawPermJson));
+    assert(!permMsg.includes('{') && !permMsg.includes('contact_messages') && !permMsg.includes('authInfo'), 'permission error strips JSON/path/authInfo');
+    assert(permMsg.toLowerCase().includes('temporarily unable'), 'permission error displays clear user message');
+
+    const netMsg = getSafeContactErrorMessage({ code: 'unavailable', message: 'client is offline' });
+    assert(netMsg.toLowerCase().includes('internet connection'), 'unavailable maps to network message');
+
+    const quotaMsg = getSafeContactErrorMessage({ code: 'resource-exhausted', message: 'Quota exceeded' });
+    assert(quotaMsg.toLowerCase().includes('temporarily busy'), 'quota error maps to friendly message');
+
+    const unknownMsg = getSafeContactErrorMessage(new Error('Internal stack trace at /projects/plasma-tribute-kf6jr'));
+    assert(!unknownMsg.includes('plasma-tribute-kf6jr') && !unknownMsg.includes('stack trace'), 'unknown error never leaks internals');
+
+    const valMsg = getSafeContactErrorMessage(new ContactValidationError('Please enter a valid email address.'));
+    assert(valMsg === 'Please enter a valid email address.', 'validation error displays cleanly');
+  });
+
+  await test('CONTACT FORM (Payload Validation & Safe Listener Error Reporting): submitContactInquiry validates schema and reportSnapshotListenerError avoids uncaught crashes', async () => {
+    const writes: { colName: string; docId: string; data: Record<string, unknown> }[] = [];
+    await submitContactInquiry(
+      {
+        senderName: '  Aarav\u0000 Shrestha  ',
+        senderEmail: 'aarav@example.com',
+        inquiryType: 'General Professional Message',
+        subject: 'Design Collaboration',
+        message: 'Hello, would like to collaborate on a branding system.',
+      },
+      {
+        writeDoc: async (colName, docId, data) => {
+          writes.push({ colName, docId, data });
+        },
+        getTimestamp: () => 'SERVER_TIMESTAMP',
+      }
+    );
+    assert(writes.length === 1 && writes[0].colName === COLLECTIONS.messages, 'writes to contact_messages');
+    const saved = writes[0].data;
+    assert(
+      saved.id === writes[0].docId &&
+        /^[a-zA-Z0-9_-]{1,128}$/.test(String(saved.id)) &&
+        saved.senderName === 'Aarav Shrestha' &&
+        saved.senderEmail === 'aarav@example.com' &&
+        saved.isRead === false &&
+        saved.createdAt === 'SERVER_TIMESTAMP' &&
+        saved.updatedAt === 'SERVER_TIMESTAMP' &&
+        Object.keys(saved).length === 9,
+      'payload strictly matches firestore.rules contact_messages schema'
+    );
+
+    const expectContactReject = async (bad: Parameters<typeof submitContactInquiry>[0], label: string) => {
+      let rejected = false;
+      const before = writes.length;
+      try {
+        await submitContactInquiry(bad, {
+          writeDoc: async (colName, docId, data) => {
+            writes.push({ colName, docId, data });
+          },
+        });
+      } catch (err) {
+        rejected = err instanceof ContactValidationError;
+      }
+      assert(rejected && writes.length === before, `${label} rejects before Firestore write`);
+    };
+
+    await expectContactReject(
+      { senderName: '', senderEmail: 'a@b.com', inquiryType: 'General', subject: 'Hi', message: 'Hello world' },
+      'empty senderName'
+    );
+    await expectContactReject(
+      { senderName: 'User', senderEmail: 'not-an-email', inquiryType: 'General', subject: 'Hi', message: 'Hello world' },
+      'invalid senderEmail'
+    );
+    await expectContactReject(
+      { senderName: 'User', senderEmail: 'a@b.com', inquiryType: 'General', subject: '', message: 'Hello world' },
+      'empty subject'
+    );
+    await expectContactReject(
+      { senderName: 'User', senderEmail: 'a@b.com', inquiryType: 'General', subject: 'Hi', message: 'Hey' },
+      'message shorter than 5 chars'
+    );
+
+    const origWarn = console.warn;
+    const origError = console.error;
+    let errLogCount = 0;
+    console.warn = () => {};
+    console.error = () => {
+      errLogCount++;
+    };
+    try {
+      const transientOk = reportSnapshotListenerError(
+        { code: 'unavailable', message: 'offline' },
+        OperationType.LIST,
+        COLLECTIONS.articles
+      );
+      assert(transientOk === true, 'transient offline listener error returns true cleanly');
+
+      const permOk = reportSnapshotListenerError(
+        { code: 'permission-denied', message: 'Missing or insufficient permissions.' },
+        OperationType.LIST,
+        COLLECTIONS.mcqs
+      );
+      assert(permOk === false && errLogCount === 1, 'permission-denied logs developer diagnostic without throwing uncaught from observer');
+    } finally {
+      console.warn = origWarn;
+      console.error = origError;
+    }
   });
 
   console.log(`\nALL BACKUP SECURITY TESTS PASSED: ${passed}/${total}`);

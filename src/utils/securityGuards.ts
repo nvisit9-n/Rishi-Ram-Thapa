@@ -117,3 +117,81 @@ export function getAdminAuditEntries(): AdminAuditEntry[] {
     return [];
   }
 }
+
+/**
+ * Non-semantic field name for spam trap so browsers and password managers
+ * do not treat it as a user profile or website URL field.
+ */
+export const CONTACT_HONEYPOT_FIELD_NAME = 'contact_aux_x9k2';
+
+export function isHoneypotTriggered(value: string): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+export class ContactValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ContactValidationError';
+  }
+}
+
+/**
+ * Maps raw Firestore / JSON-serialized `handleFirestoreError` exceptions into
+ * safe, visitor-friendly feedback without leaking internal paths or auth metadata.
+ */
+export function getSafeContactErrorMessage(error: unknown): string {
+  if (error instanceof ContactValidationError) {
+    return error.message;
+  }
+
+  const rawCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  let rawMessage = error instanceof Error ? error.message : String(error || '');
+
+  const trimmed = rawMessage.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { error?: unknown };
+      if (typeof parsed?.error === 'string') {
+        rawMessage = parsed.error;
+      }
+    } catch {
+      // Fall through to generic handling so malformed JSON is never surfaced
+      return 'Unable to send your message right now. Please try again shortly.';
+    }
+  }
+
+  const lower = `${rawCode} ${rawMessage}`.toLowerCase();
+
+  if (
+    rawCode === 'permission-denied' ||
+    rawCode === 'unauthenticated' ||
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('appcheck') ||
+    lower.includes('app check')
+  ) {
+    return 'The contact form is temporarily unable to accept new submissions. Please try again later.';
+  }
+
+  if (
+    rawCode === 'unavailable' ||
+    rawCode === 'deadline-exceeded' ||
+    lower.includes('unavailable') ||
+    lower.includes('deadline-exceeded') ||
+    lower.includes('client is offline') ||
+    lower.includes('could not reach cloud firestore backend') ||
+    lower.includes('network') ||
+    lower.includes('failed to fetch')
+  ) {
+    return 'Unable to reach the server right now. Please check your internet connection and try again.';
+  }
+
+  if (rawCode === 'resource-exhausted' || lower.includes('quota exceeded')) {
+    return 'The contact service is temporarily busy. Please try again in a few minutes.';
+  }
+
+  return 'Unable to send your message right now. Please try again shortly.';
+}
