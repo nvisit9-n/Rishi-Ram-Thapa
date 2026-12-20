@@ -66,3 +66,22 @@
 ## Current status
 
 **No application security fix is claimed by this plan.** The branch is an isolated audit workspace. The critical MCQ issue requires coordinated data-model, application, rules, and migration changes; changing Firestore rules alone is unsafe because it would break the current public quiz read path.
+
+## Latest verification update
+
+- Branch: `security-hardening-audit` (isolated from `main`).
+- Latest verified commit: `ace85cf651535a810c41bd1ecf307da7970cf1c3`.
+- GitHub Actions: **Quality and Security Gates — success**; **CodeQL Security Analysis — success**.
+- Vercel Preview for the same commit: **READY** at https://rishi-ram-thapa-3ajhaxx4o-banking-tayari-nepal.vercel.app.
+- These checks verify build/type/dependency/static-analysis gates only. They do **not** prove MCQ answer secrecy, rate limiting, MFA enforcement, App Check enforcement, or server-side audit persistence.
+
+## Remaining implementation blockers (verified)
+
+The repository currently has no trusted shared rate-limit provider configured and no server-side Firebase Admin credentials/service boundary available to this work session. Firebase Console state, staging Firestore data, App Check registration, and MFA enrollment/recovery cannot be verified or changed through the connected GitHub/Vercel access. Therefore:
+- Do not claim the MCQ split/migration or Firestore rules remediation is complete.
+- Do not deploy an in-memory-only rate limiter as if it were distributed protection.
+- Do not create a client-side "private answer" collection; client Firestore access is not a trusted boundary.
+- Do not hard-enforce MFA or App Check before owner enrollment, recovery, and legitimate-traffic validation.
+- Do not write an audit log from the browser and label it immutable.
+
+The next safe implementation requires a trusted server-side persistence/auth boundary and access to the staging Firebase project/database. Until those exist, keep the identified controls visibly marked as warnings and keep Production unchanged.
