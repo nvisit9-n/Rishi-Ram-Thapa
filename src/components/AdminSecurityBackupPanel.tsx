@@ -189,26 +189,20 @@ export function AdminSecurityBackupPanel({
     },
     {
       check: 'Owner Authentication & MFA',
-      status: posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING',
+      status: 'WARNING',
       detail:
         posture.mfaEnrolledCount > 0
-          ? `${posture.mfaEnrolledCount} Firebase MFA factor(s) enrolled with verified Google sign-in.`
-          : 'Google sign-in verified; no Firebase Auth second factor enrolled in Auth SDK metadata (verify Google Account 2-Step Verification and optionally enroll Firebase MFA).',
+          ? `${posture.mfaEnrolledCount} Firebase MFA factor(s) enrolled, but the admin route does not yet enforce MFA on every privileged session.`
+          : 'No Firebase Auth second factor is enrolled, and the admin route does not enforce MFA. Enroll and test recovery before enabling an enforcement gate.',
     },
     {
       check: 'Firebase App Check (Bot Abuse Guard)',
-      status: posture.appCheckInitError
-        ? 'FAILED'
-        : posture.appCheckConfigured
-          ? 'PASS'
-          : 'NOT CONFIGURED',
+      status: posture.appCheckInitError ? 'FAILED' : 'WARNING',
       detail: posture.appCheckInitError
         ? `Initialization error: ${posture.appCheckInitError}`
         : posture.appCheckConfigured
-          ? `reCAPTCHA ${posture.appCheckProvider === 'v3' ? 'v3' : 'Enterprise'} client SDK active${
-              posture.appCheckDebugMode ? ' (localhost debug mode)' : ''
-            }. Confirm App Check enforcement in Firebase Console after monitoring tokens.`
-          : 'Requires VITE_RECAPTCHA_SITE_KEY in Vercel environment variables, redeploy, and App Check monitoring before enforcing in Firebase Console.',
+          ? `reCAPTCHA ${posture.appCheckProvider === 'v3' ? 'v3' : 'Enterprise'} client SDK initialized${posture.appCheckDebugMode ? ' (localhost debug mode)' : ''}. Client initialization does not prove Firebase Console enforcement is enabled; verify valid-token metrics and enforcement separately.`
+          : 'App Check is not initialized in this browser session. Configure the correct site key, verify valid-token metrics, then enable Firebase Console enforcement in a controlled rollout.',
     },
     {
       check: 'Production HTTP Security Headers & CSP',
