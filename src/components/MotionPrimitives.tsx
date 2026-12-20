@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 
-export const CORPORATE_EASE = [0.16, 1, 0.3, 1] as const;
+export const CORPORATE_EASE = [0.22, 1, 0.36, 1] as const;
 
 interface SectionRevealProps {
   children: ReactNode;
@@ -14,14 +14,16 @@ export function SectionReveal({
   className = '',
   delay = 0,
 }: SectionRevealProps) {
+  const reduceMotion = useReducedMotion();
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 24, scale: 0.985, filter: 'blur(7px)' }}
-      whileInView={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-      viewport={{ once: true, amount: 0.18, margin: '0px 0px -5% 0px' }}
+      initial={reduceMotion ? false : { opacity: 0, y: 30 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.16, margin: '0px 0px -7% 0px' }}
       transition={{
-        duration: 0.72,
-        delay: Math.min(delay, 0.16),
+        duration: reduceMotion ? 0 : 0.9,
+        delay: Math.min(delay, 0.2),
         ease: CORPORATE_EASE,
       }}
       className={className}
@@ -42,17 +44,23 @@ export function StaggerItem({
   index = 0,
   className = '',
 }: StaggerItemProps) {
+  const reduceMotion = useReducedMotion();
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 22, scale: 0.975, filter: 'blur(5px)' }}
-      whileInView={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-      viewport={{ once: true, amount: 0.14 }}
-      whileHover={{ y: -7, scale: 1.015, transition: { duration: 0.24, ease: CORPORATE_EASE } }}
+      initial={reduceMotion ? false : { opacity: 0, y: 28, rotateX: 5 }}
+      whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
+      viewport={{ once: true, amount: 0.12 }}
+      whileHover={reduceMotion ? undefined : {
+        y: -8,
+        transition: { type: 'spring', stiffness: 280, damping: 22 },
+      }}
       transition={{
-        duration: 0.62,
-        delay: Math.min(index * 0.075, 0.3),
+        duration: reduceMotion ? 0 : 0.78,
+        delay: Math.min(index * 0.09, 0.36),
         ease: CORPORATE_EASE,
       }}
+      style={{ transformPerspective: 900, transformOrigin: 'center bottom' }}
       className={className}
     >
       {children}
