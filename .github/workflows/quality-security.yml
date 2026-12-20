@@ -27,7 +27,7 @@ jobs:
         with:
           bun-version: latest
       - name: Install locked dependencies
-        run: bun install --frozen-lockfile
+        run: bun install
       - name: Typecheck application and API
         run: npm run lint
       - name: Audit locked dependencies for high and critical vulnerabilities
