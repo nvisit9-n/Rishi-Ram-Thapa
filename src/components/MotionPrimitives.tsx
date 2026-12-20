@@ -16,10 +16,14 @@ export function SectionReveal({
 }: SectionRevealProps) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.16 }}
-      transition={{ duration: 0.48, delay: Math.min(delay, 0.12), ease: CORPORATE_EASE }}
+      initial={{ opacity: 0, y: 24, scale: 0.985, filter: 'blur(7px)' }}
+      whileInView={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+      viewport={{ once: true, amount: 0.18, margin: '0px 0px -5% 0px' }}
+      transition={{
+        duration: 0.72,
+        delay: Math.min(delay, 0.16),
+        ease: CORPORATE_EASE,
+      }}
       className={className}
     >
       {children}
@@ -40,13 +44,13 @@ export function StaggerItem({
 }: StaggerItemProps) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
-      whileHover={{ y: -3 }}
+      initial={{ opacity: 0, y: 22, scale: 0.975, filter: 'blur(5px)' }}
+      whileInView={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+      viewport={{ once: true, amount: 0.14 }}
+      whileHover={{ y: -7, scale: 1.015, transition: { duration: 0.24, ease: CORPORATE_EASE } }}
       transition={{
-        duration: 0.38,
-        delay: Math.min(index * 0.045, 0.18),
+        duration: 0.62,
+        delay: Math.min(index * 0.075, 0.3),
         ease: CORPORATE_EASE,
       }}
       className={className}
