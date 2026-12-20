@@ -174,8 +174,18 @@ export function AdminSecurityBackupPanel({
   }[] = [
     {
       check: 'Firestore Access Rules & RBAC',
-      status: 'PASS',
-      detail: 'Default-deny active; public reads filtered to published records; PII isolated to verified owner.',
+      status: 'WARNING',
+      detail: 'Default-deny and owner-only PII controls are present, but published MCQ documents currently include correctIndex and explanation while public reads are allowed. Firestore rules cannot hide individual fields; split public question data from private answer data before marking this control PASS.',
+    },
+    {
+      check: 'Contact Form Abuse Protection',
+      status: 'WARNING',
+      detail: 'Input validation and a honeypot are present, but the current submission throttle is browser localStorage and can be bypassed. Server-side shared rate limiting is not yet configured.',
+    },
+    {
+      check: 'Admin Audit Log Integrity',
+      status: 'WARNING',
+      detail: 'Current admin audit entries are stored in browser localStorage and can be edited or cleared by that browser. They are operational notes, not authoritative tamper-resistant audit records.',
     },
     {
       check: 'Owner Authentication & MFA',
