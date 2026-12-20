@@ -129,7 +129,7 @@ export function HomePage({
       <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-9 pb-14 sm:pt-14 sm:pb-16 lg:pt-20 lg:pb-24">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-10 lg:gap-14">
           {/* Left Column: Brand Typography & CTAs */}
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-7">
+          <SectionReveal className="lg:col-span-7 flex flex-col justify-between space-y-7">
             <div className="space-y-5 sm:space-y-6">
               <div className="inline-flex items-center gap-2 text-[10px] sm:text-xs font-mono tracking-[0.04em] sm:tracking-[0.12em] text-[#64748B] dark:text-slate-400">
                 <span className="w-4 sm:w-6 h-px bg-[var(--brand-accent)] shrink-0" aria-hidden="true" />
@@ -179,10 +179,10 @@ export function HomePage({
                 Design · Banking &amp; Management · Loksewa Research
               </span>
             </div>
-          </div>
+          </SectionReveal>
 
           {/* Right Column: CONCEPT D — REFINED CIRCULAR PORTRAIT */}
-          <div className="lg:col-span-5 flex flex-col items-center justify-center relative py-2">
+          <SectionReveal delay={0.08} className="lg:col-span-5 flex flex-col items-center justify-center relative py-2">
             {/* Subtle light-blue ambient glow */}
             <div
               aria-hidden="true"
@@ -273,7 +273,7 @@ export function HomePage({
                   ))}
               </div>
             )}
-          </div>
+          </SectionReveal>
         </div>
       </section>
 
