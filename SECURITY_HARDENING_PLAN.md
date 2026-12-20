@@ -70,9 +70,9 @@
 ## Latest verification update
 
 - Branch: `security-hardening-audit` (isolated from `main`).
-- Latest verified commit: `ace85cf651535a810c41bd1ecf307da7970cf1c3`.
-- GitHub Actions: **Quality and Security Gates — success**; **CodeQL Security Analysis — success**.
-- Vercel Preview for the same commit: **READY** at https://rishi-ram-thapa-3ajhaxx4o-banking-tayari-nepal.vercel.app.
+- Latest verified commit: `6f3fa8e3a9d0ba6f1649e2055fe93b8603a972d3`.
+- GitHub Actions on this exact commit: **Quality and Security Gates — success**; **CodeQL Security Analysis — success**.
+- Vercel Preview for this exact commit: **READY** at https://rishi-ram-thapa-8jm9t3628-banking-tayari-nepal.vercel.app.
 - These checks verify build/type/dependency/static-analysis gates only. They do **not** prove MCQ answer secrecy, rate limiting, MFA enforcement, App Check enforcement, or server-side audit persistence.
 
 ## Remaining implementation blockers (verified)
