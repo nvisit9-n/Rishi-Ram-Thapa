@@ -20,7 +20,7 @@ export function SectionReveal({
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 30 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.16, margin: '0px 0px -7% 0px' }}
+      viewport={{ once: false, amount: 0.16, margin: '0px 0px -7% 0px' }}
       transition={{
         duration: reduceMotion ? 0 : 0.9,
         delay: Math.min(delay, 0.2),
@@ -50,7 +50,7 @@ export function StaggerItem({
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 28, rotateX: 5 }}
       whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
+      viewport={{ once: false, amount: 0.12 }}
       whileHover={reduceMotion ? undefined : {
         y: -8,
         transition: { type: 'spring', stiffness: 280, damping: 22 },
