@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   BookMarked,
@@ -99,6 +100,7 @@ export function HomePage({
   });
 
   const [confirmDeletePortrait, setConfirmDeletePortrait] = useState(false);
+  const reduceMotion = useReducedMotion();
   const portraitDataUrl = siteData.portraitDataUrl;
 
   useEffect(() => {
@@ -141,15 +143,34 @@ export function HomePage({
               <h1
                 className={`${headlineClass} font-extrabold leading-[1.08] text-[var(--brand-primary)] dark:text-white`}
               >
-                <span className="block">Designing Ideas.</span>
-                <span className="block">
+                <motion.span
+                  className="block"
+                  initial={reduceMotion ? false : { opacity: 0, y: 34, rotateX: -12 }}
+                  animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.9, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ transformOrigin: 'left bottom' }}
+                >
+                  Designing Ideas.
+                </motion.span>
+                <motion.span
+                  className="block"
+                  initial={reduceMotion ? false : { opacity: 0, y: 34, rotateX: -12 }}
+                  animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.9, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ transformOrigin: 'left bottom' }}
+                >
                   <span className="text-[var(--brand-accent)]">Learning</span> Every Day.
-                </span>
+                </motion.span>
               </h1>
 
-              <p className="text-base sm:text-lg text-[#17243A]/85 dark:text-slate-300 leading-relaxed max-w-xl">
+              <motion.p
+                initial={reduceMotion ? false : { opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: reduceMotion ? 0 : 0.7, delay: 0.48, ease: [0.22, 1, 0.36, 1] }}
+                className="text-base sm:text-lg text-[#17243A]/85 dark:text-slate-300 leading-relaxed max-w-xl"
+              >
                 {siteData.heroIntro}
-              </p>
+              </motion.p>
 
               <div className="flex flex-wrap items-center gap-3.5 pt-1">
                 <Link
