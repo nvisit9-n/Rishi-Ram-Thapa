@@ -795,11 +795,14 @@ export function AdminSecurityBackupPanel({
           className="p-6 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-3"
         >
           <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
-            Recent Admin Session Audit Trail
+            Recent Admin Session Activity (This Browser Only)
           </h3>
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+            Local troubleshooting history only. It can be cleared or edited in this browser and is not a trusted, central, or tamper-resistant security audit log.
+          </div>
           {auditEntries.length === 0 ? (
             <p className="text-xs text-[#687386] dark:text-slate-400">
-              Session activity logs appear as admin exports, tests, or sign-in verifications occur.
+              Local activity entries appear as admin exports, tests, or sign-in verifications occur.
             </p>
           ) : (
             <div className="divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
