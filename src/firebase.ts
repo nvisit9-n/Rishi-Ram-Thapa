@@ -3,6 +3,7 @@ import {
   AppCheck,
   ReCaptchaEnterpriseProvider,
   ReCaptchaV3Provider,
+  getToken,
   initializeAppCheck,
 } from 'firebase/app-check';
 import {
@@ -111,6 +112,21 @@ function createFirestoreInstance() {
 }
 
 export const appCheck = appCheckInstance;
+
+/**
+ * Fetches a current Firebase App Check token for server API calls when App Check is initialized.
+ * Returns null without throwing when App Check is not configured in preview/dev.
+ */
+export async function getActiveAppCheckToken(): Promise<string | null> {
+  if (!appCheckInstance || !appCheckActive) return null;
+  try {
+    const result = await getToken(appCheckInstance, false);
+    return result?.token || null;
+  } catch {
+    return null;
+  }
+}
+
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();

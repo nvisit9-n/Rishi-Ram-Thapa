@@ -17,14 +17,15 @@ import {
   ContactInquiry,
   DEFAULT_CMS_ARTICLES,
   DEFAULT_LOKSEWA_NOTES,
-  DEFAULT_MCQS,
   DEFAULT_NRB_NOTES,
   DEFAULT_STUDY_RESOURCES,
   LoksewaNote,
   McqQuestion,
   NrbNote,
+  PublicMcqQuestion,
   StudyResource,
   slugifyText,
+  toPublicMcqQuestion,
 } from '../data/knowledgeDefaults';
 import {
   BEHANCE_RISHI_PROJECTS,
@@ -51,6 +52,7 @@ import {
   measureFirestoreDocUtf8Bytes,
 } from '../utils/backupValidation';
 import { ContactValidationError, sanitizePlainText } from '../utils/securityGuards';
+import { seedStarterMcqsOnServer } from './apiClient';
 import { getSafeExternalUrl, getSafeHttpsUrl } from '../utils/url';
 import { getSafeResourceDataUrl, isUnresolvedMediaRef } from '../utils/resourceDownload';
 
@@ -68,7 +70,10 @@ export const COLLECTIONS = {
   nrb: 'nrb_notes',
   resources: 'resources',
   mcqs: 'mcqs',
+  mcqPublic: 'mcq_public',
+  mcqAnswers: 'mcq_answers',
   messages: 'contact_messages',
+  adminAuditLogs: 'admin_audit_logs',
 } as const;
 
 function stripUndefinedDeep<T>(value: T): T {
@@ -425,24 +430,50 @@ export function subscribeResourcesCollection(
   };
 }
 
+/**
+ * Public visitors subscribe strictly to `mcq_public` (which NEVER contains
+ * `correctIndex` or `explanation`). Verified owners subscribe to `mcqs` so
+ * the Admin CMS editor has full access to answer keys and explanations.
+ */
 export function subscribeMcqsCollection(
   isOwner: boolean,
-  onData: (mcqs: McqQuestion[] | null) => void
+  onData: (mcqs: McqQuestion[] | null) => void,
+  onPublicData?: (publicMcqs: PublicMcqQuestion[] | null) => void
 ): () => void {
-  const colRef = collection(db, COLLECTIONS.mcqs);
-  const q = isOwner ? colRef : query(colRef, where('status', '==', 'published'));
+  if (isOwner) {
+    const colRef = collection(db, COLLECTIONS.mcqs);
+    return onSnapshot(
+      colRef,
+      (snap) => {
+        if (snap.empty) {
+          onData(null);
+          onPublicData?.(null);
+          return;
+        }
+        const items = snap.docs.map((d) => d.data() as McqQuestion);
+        onData(items);
+        onPublicData?.(items.map((q) => toPublicMcqQuestion(q)));
+      },
+      (error) => reportSnapshotListenerError(error, OperationType.LIST, COLLECTIONS.mcqs)
+    );
+  }
 
+  const publicRef = collection(db, COLLECTIONS.mcqPublic);
+  const publicQuery = query(publicRef, where('status', '==', 'published'));
   return onSnapshot(
-    q,
+    publicQuery,
     (snap) => {
       if (snap.empty) {
         onData(null);
+        onPublicData?.(null);
         return;
       }
-      const items = snap.docs.map((d) => d.data() as McqQuestion);
-      onData(items);
+      const items = snap.docs.map((d) =>
+        toPublicMcqQuestion(d.data() as PublicMcqQuestion)
+      );
+      onPublicData?.(items);
     },
-    (error) => reportSnapshotListenerError(error, OperationType.LIST, COLLECTIONS.mcqs)
+    (error) => reportSnapshotListenerError(error, OperationType.LIST, COLLECTIONS.mcqPublic)
   );
 }
 
@@ -532,25 +563,12 @@ export async function saveProjectRecord(
     sortOrder: typeof project.sortOrder === 'number' ? project.sortOrder : indexOrder,
   });
 
-  const docPath = `${COLLECTIONS.projects}/${id}`;
-  assertFirestoreDocSizeWithinLimit(payload as unknown as Record<string, unknown>, docPath);
-  const ref = doc(db, COLLECTIONS.projects, id);
-  try {
-    await setDoc(
-      ref,
-      {
-        ...payload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: false }
-    ).catch(async () => {
-      const { ownerUid: _u, id: _i, ...updatable } = payload;
-      await updateDoc(ref, { ...updatable, updatedAt: serverTimestamp() });
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, docPath);
-  }
+  await commitCmsRecordTransaction(
+    COLLECTIONS.projects,
+    id,
+    ownerUid,
+    payload as unknown as Record<string, unknown>
+  );
 }
 
 export async function upsertProjectRecord(
@@ -829,17 +847,22 @@ export async function upsertMcqRecord(
   const id = sanitizeId(mcq.id);
   const cleanOptions = mcq.options.map((opt) => clamp(opt.trim() || 'Option', 300));
   while (cleanOptions.length < 4) cleanOptions.push('Option');
+  const safeCorrectIndex = Math.min(3, Math.max(0, Math.round(mcq.correctIndex)));
+  const safeExplanation = clamp(mcq.explanation, 2000);
+  const safeReference = clamp(mcq.referenceLabel, 200);
+  const safeTopic = clamp(mcq.topic.trim() || 'NRB & Monetary Policy', 100);
+  const safeQuestion = clamp(mcq.question.trim() || 'Sample Question?', 1000);
 
   const payload = {
     id,
     ownerUid,
-    topic: clamp(mcq.topic.trim() || 'NRB & Monetary Policy', 100),
+    topic: safeTopic,
     difficulty: mcq.difficulty,
-    question: clamp(mcq.question.trim() || 'Sample Question?', 1000),
+    question: safeQuestion,
     options: cleanOptions.slice(0, 4),
-    correctIndex: Math.min(3, Math.max(0, Math.round(mcq.correctIndex))),
-    explanation: clamp(mcq.explanation, 2000),
-    referenceLabel: clamp(mcq.referenceLabel, 200),
+    correctIndex: safeCorrectIndex,
+    explanation: safeExplanation,
+    referenceLabel: safeReference,
     status: mcq.status,
   };
 
@@ -850,6 +873,53 @@ export async function upsertMcqRecord(
     payload as unknown as Record<string, unknown>,
     options
   );
+
+  // Mirror split public/private MCQ documents whenever running against live Firestore
+  if (!options.sdkOps) {
+    const publicPayload = {
+      id,
+      ownerUid,
+      topic: safeTopic,
+      difficulty: mcq.difficulty,
+      question: safeQuestion,
+      options: cleanOptions.slice(0, 4),
+      referenceLabel: safeReference,
+      status: mcq.status,
+    };
+    const answerPayload = {
+      id,
+      ownerUid,
+      correctIndex: safeCorrectIndex,
+      explanation: safeExplanation,
+      referenceLabel: safeReference,
+      status: mcq.status,
+    };
+    await commitCmsRecordTransaction(
+      COLLECTIONS.mcqPublic,
+      id,
+      ownerUid,
+      publicPayload as unknown as Record<string, unknown>
+    );
+    await commitCmsRecordTransaction(
+      COLLECTIONS.mcqAnswers,
+      id,
+      ownerUid,
+      answerPayload as unknown as Record<string, unknown>
+    );
+  }
+}
+
+export async function deleteMcqRecord(id: string): Promise<void> {
+  const cleanId = sanitizeId(id);
+  const batch = writeBatch(db);
+  batch.delete(doc(db, COLLECTIONS.mcqs, cleanId));
+  batch.delete(doc(db, COLLECTIONS.mcqPublic, cleanId));
+  batch.delete(doc(db, COLLECTIONS.mcqAnswers, cleanId));
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${COLLECTIONS.mcqs}/${cleanId}`);
+  }
 }
 
 const CONTACT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -892,7 +962,11 @@ export async function submitContactInquiry(
     throw new ContactValidationError('Please enter a message between 5 and 4000 characters.');
   }
 
-  const id = `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const randomSuffix =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Date.now().toString(36);
+  const id = `msg-${Date.now().toString(36)}-${randomSuffix}`;
   const path = `${COLLECTIONS.messages}/${id}`;
   const getTimestamp = options.getTimestamp ?? (() => serverTimestamp());
   const payload: Record<string, unknown> = {
@@ -939,7 +1013,7 @@ export async function syncStarterCollectionsToFirestore(
   siteData: PortfolioSiteData,
   ownerUid: string,
   mediaCache: Map<string, string>
-): Promise<{ counts: Record<string, number> }> {
+): Promise<{ counts: Record<string, number>; warning?: string }> {
   const projectsToSeed =
     siteData.projects.length > 0 ? siteData.projects : BEHANCE_RISHI_PROJECTS;
 
@@ -990,15 +1064,14 @@ export async function syncStarterCollectionsToFirestore(
       updatedAt: serverTimestamp(),
     });
   }
-  for (const mcq of DEFAULT_MCQS) {
-    batch.set(doc(db, COLLECTIONS.mcqs, mcq.id), {
-      ...mcq,
-      ownerUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
   await batch.commit();
+
+  // Seed starter MCQs strictly server-side so answer keys never ship in client JS.
+  const mcqSeedResult = await seedStarterMcqsOnServer();
+  const seededMcqCount = mcqSeedResult.ok ? mcqSeedResult.seededCount : 0;
+  const warning = mcqSeedResult.ok
+    ? undefined
+    : `Starter MCQs were skipped because the server seeding endpoint is unavailable (${mcqSeedResult.error}).`;
 
   return {
     counts: {
@@ -1007,7 +1080,8 @@ export async function syncStarterCollectionsToFirestore(
       loksewa: DEFAULT_LOKSEWA_NOTES.length,
       nrb: DEFAULT_NRB_NOTES.length,
       resources: DEFAULT_STUDY_RESOURCES.length,
-      mcqs: DEFAULT_MCQS.length,
+      mcqs: seededMcqCount,
     },
+    ...(warning ? { warning } : {}),
   };
 }

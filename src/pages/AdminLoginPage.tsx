@@ -10,6 +10,30 @@ import {
 } from '../firebase';
 import { usePageSeo } from '../utils/seo';
 import { appendAdminAuditEntry } from '../utils/securityGuards';
+import { postServerAuditEvent } from '../services/apiClient';
+
+function mapSafeAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Sign-in popup was closed before completing verification.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Browser blocked the sign-in popup. Please allow popups for this site and try again.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error during sign-in. Please check your connection and try again.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many sign-in attempts. Please wait a few minutes and try again.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This domain is not authorized for sign-in.';
+  }
+  return 'Unable to complete Google sign-in. Please verify popup permissions and try again.';
+}
 
 interface AdminLoginPageProps {
   isOwner: boolean;
@@ -50,18 +74,16 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
         return;
       }
       const posture = getFirebaseSecurityPosture(result.user);
-      appendAdminAuditEntry(
-        'Admin Sign-In Verified',
-        posture.mfaEnrolledCount > 0 ? 'Google Auth + Firebase MFA' : 'Google Verified Account',
-        posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING'
-      );
+      const authStatus = posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING';
+      const authDetail =
+        posture.mfaEnrolledCount > 0 ? 'Google Auth + Firebase MFA' : 'Google Verified Account';
+      appendAdminAuditEntry('Admin Sign-In Verified', authDetail, authStatus);
+      void postServerAuditEvent('admin_sign_in_verified', authDetail, authStatus, {
+        mfaFactorCount: posture.mfaEnrolledCount,
+      });
       navigate('/admin/dashboard', { replace: true });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to complete Google sign-in. Please verify popup permissions.'
-      );
+      setError(mapSafeAuthError(err));
     } finally {
       setLoading(false);
     }

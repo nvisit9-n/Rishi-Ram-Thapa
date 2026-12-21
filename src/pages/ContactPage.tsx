@@ -2,13 +2,12 @@ import { FormEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Mail, MapPin, ShieldCheck } from 'lucide-react';
 import { SocialLinks } from '../data/siteData';
-import { submitContactInquiry } from '../services/cmsSync';
+import { submitContactViaApi } from '../services/apiClient';
 import { usePageSeo } from '../utils/seo';
 import { SocialIcons } from '../components/SocialIcons';
 import {
   CONTACT_HONEYPOT_FIELD_NAME,
   checkContactThrottle,
-  getSafeContactErrorMessage,
   isHoneypotTriggered,
   recordContactSubmission,
   sanitizePlainText,
@@ -115,13 +114,18 @@ export function ContactPage({
     submitInFlightRef.current = true;
     setSubmitting(true);
     try {
-      await submitContactInquiry({
+      const apiRes = await submitContactViaApi({
         senderName: cleanName,
         senderEmail: cleanEmail,
         inquiryType,
         subject: cleanSubject,
         message: cleanMessage,
+        honeypotValue: honeypot,
       });
+      if (!apiRes.ok) {
+        setError(apiRes.error);
+        return;
+      }
       recordContactSubmission();
       setSubmittedDetails({
         senderName: cleanName,
@@ -131,9 +135,6 @@ export function ContactPage({
       });
       setSubject('');
       setMessage('');
-    } catch (err) {
-      console.error('Contact form submission failed:', err);
-      setError(getSafeContactErrorMessage(err));
     } finally {
       submitInFlightRef.current = false;
       setSubmitting(false);

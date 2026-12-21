@@ -50,6 +50,7 @@ import {
 import {
   COLLECTIONS,
   deleteCollectionDoc,
+  deleteMcqRecord,
   markContactMessageRead,
   syncStarterCollectionsToFirestore,
   upsertArticleRecord,
@@ -59,6 +60,7 @@ import {
   upsertProjectRecord,
   upsertResourceRecord,
 } from '../services/cmsSync';
+import { postServerAuditEvent } from '../services/apiClient';
 import {
   fileToLightweightDataUrl,
   formatBytes,
@@ -329,12 +331,32 @@ export function AdminDashboardPage({
     setStatusBanner(msg);
   };
 
+  const runAdminAction = async (
+    action: () => Promise<void>,
+    successMsg?: string,
+    fallbackErr = 'Operation failed. Please check your connection and try again.'
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+      if (successMsg) notify(successMsg);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : fallbackErr);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSyncStarterCollections = async () => {
+    if (busy) return;
     setBusy(true);
     try {
       const res = await syncStarterCollectionsToFirestore(siteData, ownerUid, mediaCache);
       notify(
-        `Cloud collections synced: ${res.counts.projects} projects, ${res.counts.articles} articles, ${res.counts.loksewa} Loksewa notes, ${res.counts.nrb} NRB guides, ${res.counts.mcqs} MCQs.`
+        `Cloud collections synced: ${res.counts.projects} projects, ${res.counts.articles} articles, ${res.counts.loksewa} Loksewa notes, ${res.counts.nrb} NRB guides, ${res.counts.mcqs} MCQs.${
+          res.warning ? ` Note: ${res.warning}` : ''
+        }`
       );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Sync failed.');
@@ -345,6 +367,7 @@ export function AdminDashboardPage({
 
   const handleSaveArticle = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!artTitle.trim() || !artBody.trim()) {
       notify('Article title and body are required.');
       return;
@@ -395,6 +418,7 @@ export function AdminDashboardPage({
 
   const handleSaveLoksewa = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!lokTitle.trim() || !lokContent.trim()) {
       notify('Title and content are required for Loksewa notes.');
       return;
@@ -437,6 +461,7 @@ export function AdminDashboardPage({
 
   const handleSaveNrb = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!nrbTitle.trim() || !nrbContent.trim()) {
       notify('NRB note title and content are required.');
       return;
@@ -476,6 +501,7 @@ export function AdminDashboardPage({
 
   const handleSaveProject = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!projTitle.trim()) {
       notify('Project title is required.');
       return;
@@ -520,6 +546,7 @@ export function AdminDashboardPage({
 
   const handleSaveResource = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!resTitle.trim()) {
       notify('Resource title is required.');
       return;
@@ -555,6 +582,7 @@ export function AdminDashboardPage({
 
   const handleSaveMcq = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!mcqQuestion.trim() || !mcqOpt0.trim() || !mcqOpt1.trim()) {
       notify('Question and answer options are required.');
       return;
@@ -579,6 +607,9 @@ export function AdminDashboardPage({
         status: 'published',
       };
       await upsertMcqRecord(qItem, ownerUid, Boolean(editingMcqId));
+      void postServerAuditEvent('mcq_record_updated', qItem.id, 'PASS', {
+        isEdit: Boolean(editingMcqId),
+      });
       setEditingMcqId(null);
       setMcqQuestion('');
       setMcqOpt0('');
@@ -587,7 +618,7 @@ export function AdminDashboardPage({
       setMcqOpt3('');
       setMcqExplanation('');
       setMcqRef('');
-      notify('Saved MCQ question to live bank.');
+      notify('Saved MCQ question to live bank (public projection & private answer key synced).');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to save MCQ.');
     } finally {
@@ -640,6 +671,7 @@ export function AdminDashboardPage({
       },
     });
     appendAdminAuditEntry('Site Settings Updated', 'Identity & Safe Social URLs', 'PASS');
+    void postServerAuditEvent('site_settings_updated', 'Identity & Safe Social URLs', 'PASS');
     notify('Saved Brand Identity, Featured Initiative, Section Toggles, and Social Links.');
   };
 
@@ -1074,13 +1106,15 @@ export function AdminDashboardPage({
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() =>
-                        void deleteCollectionDoc(COLLECTIONS.articles, art.id).then(() =>
-                          notify(`Deleted "${art.title}".`)
+                        void runAdminAction(
+                          () => deleteCollectionDoc(COLLECTIONS.articles, art.id),
+                          `Deleted "${art.title}".`
                         )
                       }
                       aria-label={`Delete ${art.title}`}
-                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 hover:border-rose-400"
+                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 hover:border-rose-400 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -1212,12 +1246,14 @@ export function AdminDashboardPage({
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() =>
-                        void deleteCollectionDoc(COLLECTIONS.loksewa, n.id).then(() =>
-                          notify(`Deleted "${n.title}".`)
+                        void runAdminAction(
+                          () => deleteCollectionDoc(COLLECTIONS.loksewa, n.id),
+                          `Deleted "${n.title}".`
                         )
                       }
-                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600"
+                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -1336,12 +1372,14 @@ export function AdminDashboardPage({
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() =>
-                        void deleteCollectionDoc(COLLECTIONS.nrb, n.id).then(() =>
-                          notify(`Deleted "${n.title}".`)
+                        void runAdminAction(
+                          () => deleteCollectionDoc(COLLECTIONS.nrb, n.id),
+                          `Deleted "${n.title}".`
                         )
                       }
-                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600"
+                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -1568,12 +1606,14 @@ export function AdminDashboardPage({
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() =>
-                        void deleteCollectionDoc(COLLECTIONS.projects, p.id).then(() =>
-                          notify(`Deleted "${p.title}".`)
+                        void runAdminAction(
+                          () => deleteCollectionDoc(COLLECTIONS.projects, p.id),
+                          `Deleted "${p.title}".`
                         )
                       }
-                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600"
+                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -1636,15 +1676,19 @@ export function AdminDashboardPage({
                     const file = e.target.files?.[0];
                     if (!file) return;
                     void (async () => {
-                      const check = await validateDocumentFile(file, { allowRasterImages: true });
-                      if (!check.valid) {
-                        notify(check.error || 'Unsupported study resource file.');
-                        return;
+                      try {
+                        const check = await validateDocumentFile(file, { allowRasterImages: true });
+                        if (!check.valid) {
+                          notify(check.error || 'Unsupported study resource file.');
+                          return;
+                        }
+                        const dataUrl = await readFileAsDataUrl(file);
+                        setResFileName(check.sanitizedName);
+                        setResSizeLabel(formatBytes(file.size));
+                        setResMediaRef(dataUrl);
+                      } catch (err) {
+                        notify(err instanceof Error ? err.message : 'Unable to read selected file.');
                       }
-                      const dataUrl = await readFileAsDataUrl(file);
-                      setResFileName(check.sanitizedName);
-                      setResSizeLabel(formatBytes(file.size));
-                      setResMediaRef(dataUrl);
                     })();
                     e.target.value = '';
                   }}
@@ -1676,12 +1720,14 @@ export function AdminDashboardPage({
                   </div>
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() =>
-                      void deleteCollectionDoc(COLLECTIONS.resources, r.id).then(() =>
-                        notify(`Deleted "${r.title}".`)
+                      void runAdminAction(
+                        () => deleteCollectionDoc(COLLECTIONS.resources, r.id),
+                        `Deleted "${r.title}".`
                       )
                     }
-                    className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 shrink-0"
+                    className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 shrink-0 disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -1833,12 +1879,14 @@ export function AdminDashboardPage({
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() =>
-                        void deleteCollectionDoc(COLLECTIONS.mcqs, q.id).then(() =>
-                          notify('Deleted MCQ question.')
-                        )
+                        void runAdminAction(async () => {
+                          await deleteMcqRecord(q.id);
+                          void postServerAuditEvent('mcq_record_deleted', q.id, 'PASS');
+                        }, 'Deleted MCQ question and answer key.')
                       }
-                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600"
+                      className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-rose-600 disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -1877,8 +1925,14 @@ export function AdminDashboardPage({
                     <div className="flex items-center gap-2 text-xs">
                       <button
                         type="button"
-                        onClick={() => void markContactMessageRead(msg.id, !msg.isRead)}
-                        className="px-2.5 py-1 border border-slate-200 dark:border-slate-700 rounded hover:border-[var(--brand-accent)]"
+                        disabled={busy}
+                        onClick={() =>
+                          void runAdminAction(
+                            () => markContactMessageRead(msg.id, !msg.isRead),
+                            msg.isRead ? 'Marked inquiry unread.' : 'Marked inquiry read.'
+                          )
+                        }
+                        className="px-2.5 py-1 border border-slate-200 dark:border-slate-700 rounded hover:border-[var(--brand-accent)] disabled:opacity-50"
                       >
                         {msg.isRead ? 'Mark Unread' : 'Mark Read'}
                       </button>
@@ -1890,8 +1944,14 @@ export function AdminDashboardPage({
                       </a>
                       <button
                         type="button"
-                        onClick={() => void deleteCollectionDoc(COLLECTIONS.messages, msg.id)}
-                        className="p-1.5 text-rose-600"
+                        disabled={busy}
+                        onClick={() =>
+                          void runAdminAction(
+                            () => deleteCollectionDoc(COLLECTIONS.messages, msg.id),
+                            'Deleted contact inquiry.'
+                          )
+                        }
+                        className="p-1.5 text-rose-600 disabled:opacity-50"
                         aria-label="Delete message"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />

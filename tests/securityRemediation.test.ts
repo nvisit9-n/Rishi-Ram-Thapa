@@ -1,0 +1,635 @@
+import { DEFAULT_PUBLIC_MCQS, toPublicMcqQuestion } from '../src/data/knowledgeDefaults';
+import { DEFAULT_MCQS } from '../api/_lib/starterMcqs';
+import { validateDocumentFile } from '../src/utils/fileHelpers';
+import {
+  gradeMcqSubmissions,
+  parseGradeSubmissions,
+  toPublicMcqProjection,
+  type ServerMcqAnswerRecord,
+} from '../api/_lib/mcqGrading';
+import {
+  buildRateLimitKey,
+  evaluateRateLimitWindow,
+  CONTACT_RATE_LIMIT_POLICIES,
+  type RateLimitRecord,
+} from '../api/_lib/rateLimit';
+import {
+  sanitizeAuditMetadata,
+  validateClientAuditPayload,
+} from '../api/_lib/auditLog';
+import { isDecodedTokenOwner } from '../api/_lib/auth';
+import {
+  BodyParseError,
+  extractClientIp,
+  isOriginAllowed,
+  parseJsonBody,
+  parseSafeJsonObject,
+  type ApiRequestLike,
+  type VercelNodeResponse,
+} from '../api/_lib/http';
+import contactHandler, { validateContactSubmissionBody } from '../api/contact';
+import adminAuditHandler from '../api/admin/audit';
+import adminSecurityStatusHandler from '../api/admin/security-status';
+import adminSeedMcqsHandler from '../api/admin/seed-mcqs';
+import quizQuestionsHandler from '../api/quiz/questions';
+import quizGradeHandler from '../api/quiz/grade';
+
+function assert(cond: unknown, msg: string): void {
+  if (!cond) {
+    throw new Error(`Assertion failed: ${msg}`);
+  }
+}
+
+function buildMinimalZipFile(name: string, entryNames: string[]): File {
+  const chunks: number[] = [];
+  const cdEntries: { nameBytes: number[]; localOffset: number }[] = [];
+
+  for (const entryName of entryNames) {
+    const localOffset = chunks.length;
+    const nameBytes = Array.from(new TextEncoder().encode(entryName));
+    chunks.push(
+      0x50, 0x4b, 0x03, 0x04,
+      0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      nameBytes.length & 0xff, (nameBytes.length >> 8) & 0xff,
+      0x00, 0x00,
+      ...nameBytes
+    );
+    cdEntries.push({ nameBytes, localOffset });
+  }
+
+  const cdOffset = chunks.length;
+  for (const entry of cdEntries) {
+    const nLen = entry.nameBytes.length;
+    const off = entry.localOffset;
+    chunks.push(
+      0x50, 0x4b, 0x01, 0x02,
+      0x14, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      nLen & 0xff, (nLen >> 8) & 0xff,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      off & 0xff, (off >> 8) & 0xff, (off >> 16) & 0xff, (off >> 24) & 0xff,
+      ...entry.nameBytes
+    );
+  }
+  const cdSize = chunks.length - cdOffset;
+  const count = cdEntries.length;
+  chunks.push(
+    0x50, 0x4b, 0x05, 0x06,
+    0x00, 0x00, 0x00, 0x00,
+    count & 0xff, (count >> 8) & 0xff,
+    count & 0xff, (count >> 8) & 0xff,
+    cdSize & 0xff, (cdSize >> 8) & 0xff, (cdSize >> 16) & 0xff, (cdSize >> 24) & 0xff,
+    cdOffset & 0xff, (cdOffset >> 8) & 0xff, (cdOffset >> 16) & 0xff, (cdOffset >> 24) & 0xff,
+    0x00, 0x00
+  );
+
+  return new File([new Uint8Array(chunks)], name, {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+}
+
+function buildCustomZipFile(
+  name: string,
+  entries: { name: string; flags?: number; compressed?: number; uncompressed?: number }[],
+  mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+): File {
+  const chunks: number[] = [];
+  const cdEntries: {
+    nameBytes: number[];
+    localOffset: number;
+    flags: number;
+    compressed: number;
+    uncompressed: number;
+  }[] = [];
+
+  for (const entry of entries) {
+    const localOffset = chunks.length;
+    const nameBytes = Array.from(new TextEncoder().encode(entry.name));
+    chunks.push(
+      0x50, 0x4b, 0x03, 0x04,
+      0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      nameBytes.length & 0xff, (nameBytes.length >> 8) & 0xff,
+      0x00, 0x00,
+      ...nameBytes
+    );
+    cdEntries.push({
+      nameBytes,
+      localOffset,
+      flags: entry.flags ?? 0,
+      compressed: entry.compressed ?? 100,
+      uncompressed: entry.uncompressed ?? 200,
+    });
+  }
+
+  const cdOffset = chunks.length;
+  for (const entry of cdEntries) {
+    const nLen = entry.nameBytes.length;
+    const off = entry.localOffset;
+    const f = entry.flags;
+    const c = entry.compressed;
+    const u = entry.uncompressed;
+    chunks.push(
+      0x50, 0x4b, 0x01, 0x02,
+      0x14, 0x00, 0x14, 0x00,
+      f & 0xff, (f >> 8) & 0xff,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00,
+      c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff, (c >> 24) & 0xff,
+      u & 0xff, (u >> 8) & 0xff, (u >> 16) & 0xff, (u >> 24) & 0xff,
+      nLen & 0xff, (nLen >> 8) & 0xff,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      off & 0xff, (off >> 8) & 0xff, (off >> 16) & 0xff, (off >> 24) & 0xff,
+      ...entry.nameBytes
+    );
+  }
+  const cdSize = chunks.length - cdOffset;
+  const count = cdEntries.length;
+  chunks.push(
+    0x50, 0x4b, 0x05, 0x06,
+    0x00, 0x00, 0x00, 0x00,
+    count & 0xff, (count >> 8) & 0xff,
+    count & 0xff, (count >> 8) & 0xff,
+    cdSize & 0xff, (cdSize >> 8) & 0xff, (cdSize >> 16) & 0xff, (cdSize >> 24) & 0xff,
+    cdOffset & 0xff, (cdOffset >> 8) & 0xff, (cdOffset >> 16) & 0xff, (cdOffset >> 24) & 0xff,
+    0x00, 0x00
+  );
+
+  return new File([new Uint8Array(chunks)], name, { type: mimeType });
+}
+
+function createMockRes(): {
+  res: VercelNodeResponse;
+  getStatus: () => number;
+  getBody: () => Record<string, unknown>;
+  getHeaders: () => Map<string, string | string[]>;
+} {
+  let status = 200;
+  let rawBody = '';
+  const headers = new Map<string, string | string[]>();
+  const mock = {
+    get statusCode() {
+      return status;
+    },
+    set statusCode(code: number) {
+      status = code;
+    },
+    setHeader(name: string, value: string | string[]) {
+      headers.set(name.toLowerCase(), value);
+    },
+    end(chunk?: string) {
+      if (chunk) rawBody += chunk;
+    },
+  };
+  return {
+    res: mock as unknown as VercelNodeResponse,
+    getStatus: () => status,
+    getBody: () => (rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {}),
+    getHeaders: () => headers,
+  };
+}
+
+function buildLegacyDocFile(name: string, includeWordStream: boolean): File {
+  const bytes = new Uint8Array(512);
+  bytes.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], 0);
+  if (includeWordStream) {
+    bytes.set(
+      [
+        0x57, 0x00, 0x6f, 0x00, 0x72, 0x00, 0x64, 0x00,
+        0x44, 0x00, 0x6f, 0x00, 0x63, 0x00, 0x75, 0x00,
+        0x6d, 0x00, 0x65, 0x00, 0x6e, 0x00, 0x74, 0x00,
+      ],
+      128
+    );
+  }
+  return new File([bytes], name, { type: 'application/msword' });
+}
+
+async function run(): Promise<void> {
+  let passed = 0;
+  const test = async (name: string, fn: () => Promise<void> | void) => {
+    await fn();
+    passed++;
+    console.log(`PASS [${passed}]: ${name}`);
+  };
+
+  await test('MCQ public projection strips correctIndex and explanation completely', () => {
+    const sample = DEFAULT_MCQS[0];
+    const clientProjected = toPublicMcqQuestion(sample) as unknown as Record<string, unknown>;
+    assert(!('correctIndex' in clientProjected), 'client projection omits correctIndex');
+    assert(!('explanation' in clientProjected), 'client projection omits explanation');
+
+    const serverProjected = toPublicMcqProjection(
+      sample as unknown as Record<string, unknown>,
+      sample.id
+    ) as unknown as Record<string, unknown>;
+    assert(serverProjected !== null, 'server projection succeeds for published question');
+    assert(!('correctIndex' in serverProjected), 'server projection omits correctIndex');
+    assert(!('explanation' in serverProjected), 'server projection omits explanation');
+
+    const draftProjected = toPublicMcqProjection(
+      { ...(sample as unknown as Record<string, unknown>), status: 'draft' },
+      sample.id
+    );
+    assert(draftProjected === null, 'draft MCQ never projected publicly');
+  });
+
+  await test('Server MCQ grading validates submissions and computes authoritative score', () => {
+    const badRange = parseGradeSubmissions({ questionId: 'mcq-1', selectedIndex: 4 });
+    assert(!badRange.ok, 'rejects out-of-range option index');
+
+    const badFloat = parseGradeSubmissions({ questionId: 'mcq-1', selectedIndex: 1.5 });
+    assert(!badFloat.ok, 'rejects non-integer option index');
+
+    const duplicate = parseGradeSubmissions({
+      answers: [
+        { questionId: 'mcq-1', selectedIndex: 0 },
+        { questionId: 'mcq-1', selectedIndex: 1 },
+      ],
+    });
+    assert(!duplicate.ok, 'rejects duplicate questionId');
+
+    const valid = parseGradeSubmissions({
+      answers: [
+        { questionId: DEFAULT_MCQS[0].id, selectedIndex: DEFAULT_MCQS[0].correctIndex },
+        { questionId: DEFAULT_MCQS[1].id, selectedIndex: (DEFAULT_MCQS[1].correctIndex + 1) % 4 },
+      ],
+    });
+    assert(valid.ok && valid.submissions.length === 2, 'accepts valid batch submission');
+
+    const answerMap = new Map<string, ServerMcqAnswerRecord>(
+      DEFAULT_MCQS.map((q) => [
+        q.id,
+        {
+          id: q.id,
+          correctIndex: q.correctIndex,
+          explanation: q.explanation,
+          referenceLabel: q.referenceLabel,
+          status: q.status,
+        },
+      ])
+    );
+
+    const graded = gradeMcqSubmissions(valid.submissions, answerMap);
+    assert(graded.ok && graded.summary !== undefined, 'grading succeeds');
+    assert(graded.summary!.score === 1 && graded.summary!.total === 2, 'accurate 1/2 score');
+    assert(graded.summary!.accuracyPct === 50, 'accurate 50%');
+    assert(graded.summary!.results[0].correct === true, 'first answer marked correct');
+    assert(graded.summary!.results[1].correct === false, 'second answer marked incorrect');
+    assert(graded.summary!.results[0].explanation.length > 0, 'explanation returned only after grading');
+
+    const missing = gradeMcqSubmissions([{ questionId: 'mcq-missing', selectedIndex: 0 }], answerMap);
+    assert(!missing.ok && missing.missingIds?.includes('mcq-missing'), 'missing question rejected');
+  });
+
+  await test('Shared rate limiter enforces burst, hourly limits, and window reset with hashed keys', () => {
+    const keyA = buildRateLimitKey('contact_ip_hour', '203.0.113.10');
+    const keyB = buildRateLimitKey('contact_ip_hour', '203.0.113.10');
+    assert(keyA === keyB, 'rate limit key is deterministic');
+    assert(!keyA.includes('203.0.113.10'), 'raw IP is never stored in key');
+
+    const t0 = 1_700_000_000_000;
+    const policy = CONTACT_RATE_LIMIT_POLICIES.ipHourly; // 5 / hour
+    let record: RateLimitRecord | null = null;
+    for (let i = 0; i < 5; i++) {
+      const step = evaluateRateLimitWindow(record, policy, t0 + i * 1000);
+      assert(step.result.allowed === true, `request ${i + 1} allowed`);
+      record = step.nextRecord;
+    }
+
+    const blocked = evaluateRateLimitWindow(record, policy, t0 + 10_000);
+    assert(!blocked.result.allowed && blocked.result.retryAfterSeconds > 0, '6th request blocked with retryAfter');
+
+    const afterReset = evaluateRateLimitWindow(record, policy, t0 + policy.windowMs + 1);
+    assert(afterReset.result.allowed && afterReset.result.remaining === 4, 'window resets cleanly after expiry');
+  });
+
+  await test('Contact API validation blocks honeypot, bad emails, short messages, and control chars', () => {
+    const bot = validateContactSubmissionBody({
+      senderName: 'Bot',
+      senderEmail: 'bot@example.com',
+      subject: 'Spam',
+      inquiryType: 'General',
+      message: 'Buy links now!',
+      contact_aux_x9k2: 'http://spam.example',
+    });
+    assert(!bot.ok && bot.honeypotTriggered === true, 'honeypot blocks automated submission');
+
+    const badEmail = validateContactSubmissionBody({
+      senderName: 'User',
+      senderEmail: 'not-valid',
+      subject: 'Hi',
+      message: 'Hello world',
+    });
+    assert(!badEmail.ok, 'invalid email rejected');
+
+    const ok = validateContactSubmissionBody({
+      senderName: '  Rishi\u0000 Thapa  ',
+      senderEmail: 'USER@Example.com',
+      subject: 'Branding Brief',
+      inquiryType: 'Graphic Design / Branding Commission',
+      message: 'Interested in collaborating on an editorial report.',
+    });
+    assert(ok.ok && ok.data !== undefined, 'valid submission passes');
+    assert(ok.data!.senderName === 'Rishi Thapa', 'control chars stripped');
+    assert(ok.data!.senderEmail === 'user@example.com', 'email normalized');
+  });
+
+  await test('Audit log validator enforces allowlist and redacts secret-bearing metadata keys', () => {
+    const badAction = validateClientAuditPayload({
+      action: 'drop_database',
+      target: 'prod',
+      status: 'PASS',
+    });
+    assert(!badAction.ok, 'unknown audit action rejected');
+
+    const good = validateClientAuditPayload({
+      action: 'database_backup_downloaded',
+      target: '20 records · 12 KB',
+      status: 'PASS',
+      metadata: {
+        totalRecords: 20,
+        idToken: 'SECRET_SHOULD_DROP',
+        apiKey: 'SECRET_SHOULD_DROP',
+        safeNote: 'ok',
+      },
+    });
+    assert(good.ok && good.metadata !== undefined, 'allowlisted audit action accepted');
+    assert(!('idToken' in good.metadata!), 'idToken stripped from audit metadata');
+    assert(!('apiKey' in good.metadata!), 'apiKey stripped from audit metadata');
+    assert(good.metadata!.totalRecords === 20, 'safe numeric metadata retained');
+
+    const directRedacted = sanitizeAuditMetadata({ password: 'abc', sessionCookie: 'xyz', count: 3 });
+    assert(Object.keys(directRedacted).length === 1 && directRedacted.count === 3, 'secret keys dropped');
+  });
+
+  await test('Owner auth check requires verified email, exact email, and matching UID when configured', () => {
+    assert(
+      !isDecodedTokenOwner(
+        { uid: 'u1', email: 'nvisit9@gmail.com', email_verified: false },
+        'nvisit9@gmail.com',
+        'u1'
+      ),
+      'unverified email rejected'
+    );
+    assert(
+      !isDecodedTokenOwner(
+        { uid: 'u1', email: 'attacker@gmail.com', email_verified: true },
+        'nvisit9@gmail.com',
+        'u1'
+      ),
+      'non-owner email rejected'
+    );
+    assert(
+      !isDecodedTokenOwner(
+        { uid: 'u-other', email: 'nvisit9@gmail.com', email_verified: true },
+        'nvisit9@gmail.com',
+        'u-expected'
+      ),
+      'mismatched UID rejected when FIREBASE_OWNER_UID set'
+    );
+    assert(
+      isDecodedTokenOwner(
+        { uid: 'u-expected', email: 'nvisit9@gmail.com', email_verified: true },
+        'nvisit9@gmail.com',
+        'u-expected'
+      ),
+      'verified matching owner accepted'
+    );
+  });
+
+  await test('HTTP CORS allowlist and safe JSON parser reject untrusted origins and prototype pollution', () => {
+    assert(isOriginAllowed('https://www.rishiramthapa.com.np'), 'production origin allowed');
+    assert(isOriginAllowed('https://rishi-ram-thapa-abc123.vercel.app'), 'scoped vercel preview allowed');
+    assert(!isOriginAllowed('https://evil.example.com'), 'arbitrary origin rejected');
+    assert(!isOriginAllowed('https://rishi-ram-thapa.evil.com'), 'lookalike origin rejected');
+
+    let caughtProto = false;
+    try {
+      parseSafeJsonObject('{"__proto__":{"admin":true}}');
+    } catch (err) {
+      caughtProto = err instanceof BodyParseError;
+    }
+    assert(caughtProto, '__proto__ payload rejected');
+
+    let caughtUnicode = false;
+    try {
+      parseSafeJsonObject('{"\\u005f_proto__":{"admin":true}}');
+    } catch (err) {
+      caughtUnicode = err instanceof BodyParseError;
+    }
+    assert(caughtUnicode, 'unicode-escaped prototype key rejected');
+  });
+
+  await test('Hardened validateDocumentFile rejects fake DOCX, non-Word DOC, and late scripts in TXT', async () => {
+    const fakeDocx = buildMinimalZipFile('notes.docx', ['evil.txt']);
+    assert(!(await validateDocumentFile(fakeDocx)).valid, 'generic ZIP masquerading as DOCX rejected');
+
+    const validDocx = buildMinimalZipFile('notes.docx', ['[Content_Types].xml', 'word/document.xml']);
+    assert((await validateDocumentFile(validDocx)).valid, 'valid Word OOXML DOCX accepted');
+
+    const fakeDoc = buildLegacyDocFile('notes.doc', false);
+    assert(!(await validateDocumentFile(fakeDoc)).valid, 'non-Word OLE2 DOC rejected');
+
+    const validDoc = buildLegacyDocFile('notes.doc', true);
+    assert((await validateDocumentFile(validDoc)).valid, 'valid Word OLE2 DOC accepted');
+
+    const lateScriptTxt = new File(
+      [`${'Valid study notes line.\n'.repeat(300)}<script>alert(1)</script>`],
+      'notes.txt',
+      { type: 'text/plain' }
+    );
+    assert(!(await validateDocumentFile(lateScriptTxt)).valid, 'late <script> beyond 4096 bytes rejected');
+
+    const nulTxt = new File([new Uint8Array([0x48, 0x69, 0x00, 0x21])], 'notes.txt', {
+      type: 'text/plain',
+    });
+    assert(!(await validateDocumentFile(nulTxt)).valid, 'NUL byte in TXT rejected');
+
+    const cleanTxt = new File(['नेपाल राष्ट्र बैंक अध्ययन नोट\nClean text.\n'], 'notes.txt', {
+      type: 'text/plain',
+    });
+    assert((await validateDocumentFile(cleanTxt)).valid, 'valid UTF-8 TXT accepted');
+  });
+
+  await test('Starter public MCQs contain zero answer keys and cannot be forged via client audit allowlist', () => {
+    assert(DEFAULT_PUBLIC_MCQS.length === DEFAULT_MCQS.length, 'public and server starter MCQ counts match');
+    for (let i = 0; i < DEFAULT_PUBLIC_MCQS.length; i++) {
+      const pub = DEFAULT_PUBLIC_MCQS[i] as unknown as Record<string, unknown>;
+      assert(pub.id === DEFAULT_MCQS[i].id, 'starter MCQ ID parity maintained');
+      assert(!('correctIndex' in pub), 'starter public MCQ omits correctIndex');
+      assert(!('explanation' in pub), 'starter public MCQ omits explanation');
+    }
+    const forgedSeed = validateClientAuditPayload({
+      action: 'mcq_starter_seeded',
+      target: 'mcq_public',
+      status: 'PASS',
+    });
+    assert(!forgedSeed.ok, 'server-only mcq_starter_seeded action rejected from client audit API');
+  });
+
+  await test('Hardened validateDocumentFile blocks MIME mismatch, encrypted DOCX, zip-slip, and zip bombs', async () => {
+    const mismatch = buildCustomZipFile(
+      'notes.docx',
+      [{ name: '[Content_Types].xml' }, { name: 'word/document.xml' }],
+      'text/plain'
+    );
+    assert(!(await validateDocumentFile(mismatch)).valid, 'MIME/extension mismatch rejected');
+
+    const encrypted = buildCustomZipFile('secret.docx', [
+      { name: '[Content_Types].xml', flags: 0x0001 },
+      { name: 'word/document.xml' },
+    ]);
+    assert(!(await validateDocumentFile(encrypted)).valid, 'encrypted DOCX entry rejected');
+
+    const zipSlip = buildCustomZipFile('slip.docx', [
+      { name: '[Content_Types].xml' },
+      { name: 'word/document.xml' },
+      { name: '../evil.xml' },
+    ]);
+    assert(!(await validateDocumentFile(zipSlip)).valid, 'zip-slip path rejected');
+
+    const ratioBomb = buildCustomZipFile('bomb.docx', [
+      { name: '[Content_Types].xml', compressed: 100, uncompressed: 500_000 },
+      { name: 'word/document.xml' },
+    ]);
+    assert(!(await validateDocumentFile(ratioBomb)).valid, 'high compression ratio zip bomb rejected');
+  });
+
+  await test('Contact API handler enforces CORS, HTTP methods, body limits, content type, and fail-closed 503', async () => {
+    const badOrigin = createMockRes();
+    await contactHandler(
+      { method: 'POST', headers: { origin: 'https://evil.example.com' } },
+      badOrigin.res
+    );
+    assert(badOrigin.getStatus() === 403, 'unauthorized origin returns 403');
+    assert(
+      badOrigin.getHeaders().get('cache-control') === 'no-store, max-age=0',
+      'no-store cache header applied'
+    );
+
+    const badMethod = createMockRes();
+    await contactHandler(
+      { method: 'GET', headers: { origin: 'https://www.rishiramthapa.com.np' } },
+      badMethod.res
+    );
+    assert(badMethod.getStatus() === 405, 'GET on contact API returns 405');
+
+    const unconfigured = createMockRes();
+    await contactHandler(
+      { method: 'POST', headers: { origin: 'https://www.rishiramthapa.com.np' } },
+      unconfigured.res
+    );
+    assert(unconfigured.getStatus() === 503, 'unconfigured Admin SDK fails closed with 503');
+
+    let caughtOversized = false;
+    try {
+      await parseJsonBody(
+        {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ message: 'x'.repeat(20_000) }),
+        } as ApiRequestLike,
+        16_384
+      );
+    } catch (err) {
+      caughtOversized = err instanceof BodyParseError && err.statusCode === 413;
+    }
+    assert(caughtOversized, 'oversized JSON body returns 413');
+
+    let caughtMime = false;
+    try {
+      await parseJsonBody(
+        {
+          headers: { 'content-type': 'text/plain' },
+          body: '{"a":1}',
+        } as ApiRequestLike,
+        16_384
+      );
+    } catch (err) {
+      caughtMime = err instanceof BodyParseError && err.statusCode === 415;
+    }
+    assert(caughtMime, 'non-JSON content-type returns 415');
+  });
+
+  await test('Admin-only API endpoints reject unauthenticated requests and untrusted origins', async () => {
+    const handlers = [
+      { name: 'audit GET', fn: adminAuditHandler, method: 'GET' },
+      { name: 'audit POST', fn: adminAuditHandler, method: 'POST' },
+      { name: 'audit DELETE', fn: adminAuditHandler, method: 'DELETE' },
+      { name: 'security-status GET', fn: adminSecurityStatusHandler, method: 'GET' },
+      { name: 'seed-mcqs POST', fn: adminSeedMcqsHandler, method: 'POST' },
+    ];
+    for (const item of handlers) {
+      const mock = createMockRes();
+      await item.fn(
+        { method: item.method, headers: { origin: 'https://www.rishiramthapa.com.np' } },
+        mock.res
+      );
+      const status = mock.getStatus();
+      assert(
+        item.method === 'DELETE' ? status === 405 : status === 401 || status === 503,
+        `${item.name} denied cleanly (got ${status})`
+      );
+    }
+  });
+
+  await test('extractClientIp resists spoofed X-Forwarded-For and prefers trusted edge headers', () => {
+    assert(
+      extractClientIp({
+        headers: {
+          'x-vercel-forwarded-for': '203.0.113.10',
+          'x-forwarded-for': '1.2.3.4, 5.6.7.8',
+        },
+      }) === '203.0.113.10',
+      'prefers x-vercel-forwarded-for over x-forwarded-for'
+    );
+    assert(
+      extractClientIp({
+        headers: {
+          'x-real-ip': '198.51.100.7',
+          'x-forwarded-for': '1.2.3.4',
+        },
+      }) === '198.51.100.7',
+      'prefers x-real-ip over x-forwarded-for'
+    );
+    assert(
+      extractClientIp({
+        headers: {
+          'x-forwarded-for': 'spoofed-value, 1.2.3.4, 203.0.113.99',
+        },
+      }) === '203.0.113.99',
+      'uses rightmost valid IP from x-forwarded-for'
+    );
+    assert(
+      extractClientIp({
+        headers: { 'x-real-ip': 'not-an-ip;drop' },
+        socket: { remoteAddress: '127.0.0.1' },
+      }) === '127.0.0.1',
+      'rejects malformed IP header and falls back safely'
+    );
+  });
+
+  await test('Quiz API endpoints enforce CORS, HTTP methods, and fail-closed 503', async () => {
+    const cases = [
+      { name: 'questions bad origin', fn: quizQuestionsHandler, method: 'GET', origin: 'https://evil.example.com', expected: 403 },
+      { name: 'questions POST', fn: quizQuestionsHandler, method: 'POST', origin: 'https://www.rishiramthapa.com.np', expected: 405 },
+      { name: 'questions unconfigured', fn: quizQuestionsHandler, method: 'GET', origin: 'https://www.rishiramthapa.com.np', expected: 503 },
+      { name: 'grade bad origin', fn: quizGradeHandler, method: 'POST', origin: 'https://evil.example.com', expected: 403 },
+      { name: 'grade GET', fn: quizGradeHandler, method: 'GET', origin: 'https://www.rishiramthapa.com.np', expected: 405 },
+      { name: 'grade unconfigured', fn: quizGradeHandler, method: 'POST', origin: 'https://www.rishiramthapa.com.np', expected: 503 },
+    ];
+    for (const c of cases) {
+      const mock = createMockRes();
+      await c.fn({ method: c.method, headers: { origin: c.origin } }, mock.res);
+      assert(mock.getStatus() === c.expected, `${c.name} returned ${mock.getStatus()} (expected ${c.expected})`);
+    }
+  });
+
+  console.log(`\nALL SECURITY REMEDIATION TESTS PASSED: ${passed}/${passed}`);
+}
+
+void run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

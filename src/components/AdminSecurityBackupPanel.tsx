@@ -1,4 +1,4 @@
-import { ChangeEvent, useRef, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -24,20 +24,43 @@ import {
 import { PortfolioProject, PortfolioSiteData } from '../data/siteData';
 import { getAnalyticsRuntimeConfig } from '../utils/analytics';
 import {
+  AsyncExecutionMutex,
   BackupHistoryEntry,
   DryRunRestoreReport,
+  RemoteDocState,
+  RestoreExecutionProgress,
+  RestoreExecutionResult,
+  RestoreSessionCheckpoint,
   appendBackupHistoryLog,
+  captureRestorePreconditionSnapshots,
+  clearRestoreCheckpointFromSession,
+  computeSha256Hex,
+  createAsyncExecutionMutex,
   createSiteBackupBundle,
+  evaluateRestoreResumability,
   getBackupHistoryLog,
+  loadRestoreCheckpointFromSession,
   restoreNonPiiBackupToFirestore,
+  saveRestoreCheckpointToSession,
   validateAndDryRunRestore,
 } from '../utils/backupRecovery';
+import {
+  MAX_BUNDLE_BACKUP_FILE_BYTES,
+  validateBackupFileMetadata,
+} from '../utils/backupValidation';
 import { formatFileSize } from '../utils/fileHelpers';
 import {
   AdminAuditEntry,
   appendAdminAuditEntry,
   getAdminAuditEntries,
 } from '../utils/securityGuards';
+import {
+  ServerAuditLogEntry,
+  ServerSecurityStatusResponse,
+  fetchServerAuditLogs,
+  fetchServerSecurityStatus,
+  postServerAuditEvent,
+} from '../services/apiClient';
 
 interface AdminSecurityBackupPanelProps {
   ownerUid: string | null;
@@ -128,13 +151,32 @@ export function AdminSecurityBackupPanel({
   onNotify,
 }: AdminSecurityBackupPanelProps) {
   const restoreFileInputRef = useRef<HTMLInputElement | null>(null);
+  const restoreMutexRef = useRef<AsyncExecutionMutex | null>(null);
+  if (!restoreMutexRef.current) {
+    restoreMutexRef.current = createAsyncExecutionMutex();
+  }
+  const restoreMutex = restoreMutexRef.current;
+  const exportMutexRef = useRef<AsyncExecutionMutex | null>(null);
+  if (!exportMutexRef.current) {
+    exportMutexRef.current = createAsyncExecutionMutex();
+  }
+  const exportMutex = exportMutexRef.current;
   const [includeMedia, setIncludeMedia] = useState(true);
   const [includeContactPii, setIncludeContactPii] = useState(false);
   const [busyExport, setBusyExport] = useState(false);
   const [busyRestore, setBusyRestore] = useState(false);
   const [dryRunReport, setDryRunReport] = useState<DryRunRestoreReport | null>(null);
+  const [dryRunSnapshots, setDryRunSnapshots] = useState<Record<string, RemoteDocState> | null>(null);
+  const [verifiedFingerprint, setVerifiedFingerprint] = useState<string>('');
+  const [verifiedRawInput, setVerifiedRawInput] = useState<string | null>(null);
   const [verifiedFileBytes, setVerifiedFileBytes] = useState<number>(0);
   const [verifiedFileName, setVerifiedFileName] = useState<string>('');
+  const [restoreProgress, setRestoreProgress] = useState<RestoreExecutionProgress | null>(null);
+  const [restoreResult, setRestoreResult] = useState<RestoreExecutionResult | null>(null);
+  const [resumedDocStates, setResumedDocStates] = useState<Record<string, RemoteDocState>>({});
+  const [savedCheckpoint, setSavedCheckpoint] = useState<RestoreSessionCheckpoint | null>(() =>
+    loadRestoreCheckpointFromSession()
+  );
   const [acknowledgeOverwrite, setAcknowledgeOverwrite] = useState(false);
   const [confirmRestoreText, setConfirmRestoreText] = useState('');
   const [historyLog, setHistoryLog] = useState<BackupHistoryEntry[]>(() =>
@@ -143,6 +185,48 @@ export function AdminSecurityBackupPanel({
   const [auditEntries, setAuditEntries] = useState<AdminAuditEntry[]>(() =>
     getAdminAuditEntries()
   );
+  const [serverAuditEntries, setServerAuditEntries] = useState<ServerAuditLogEntry[]>([]);
+  const [serverAuditError, setServerAuditError] = useState<string | null>(null);
+  const [serverPosture, setServerPosture] = useState<ServerSecurityStatusResponse | null>(null);
+  const [serverPostureError, setServerPostureError] = useState<string | null>(null);
+
+  const refreshServerSecurityData = async () => {
+    const [statusRes, auditRes] = await Promise.all([
+      fetchServerSecurityStatus(),
+      fetchServerAuditLogs(15),
+    ]);
+    if (statusRes.ok) {
+      setServerPosture(statusRes);
+      setServerPostureError(null);
+    } else {
+      setServerPosture(null);
+      setServerPostureError(statusRes.error);
+    }
+    if (auditRes.ok) {
+      setServerAuditEntries(auditRes.entries);
+      setServerAuditError(null);
+    } else {
+      setServerAuditEntries([]);
+      setServerAuditError(auditRes.error);
+    }
+  };
+
+  useEffect(() => {
+    if (!ownerUid) return;
+    void refreshServerSecurityData();
+  }, [ownerUid]);
+
+  useEffect(() => {
+    if (!busyRestore || typeof window === 'undefined') return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [busyRestore]);
 
   const initialExportEntry = historyLog.find((h) => h.type === 'manual_export');
   const [lastExportStatus, setLastExportStatus] = useState<LastExportStatus | null>(() =>
@@ -167,54 +251,98 @@ export function AdminSecurityBackupPanel({
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
+  const mcqSplitHealthy = Boolean(
+    serverPosture &&
+      serverPosture.collections.mcqPublicCount >= serverPosture.collections.legacyMcqsCount &&
+      serverPosture.collections.mcqAnswersCount >= serverPosture.collections.mcqPublicCount
+  );
+
   const securityChecks: {
     check: string;
     status: HealthStatus;
     detail: string;
   }[] = [
     {
-      check: 'Firestore Access Rules & RBAC',
+      check: 'Firestore Rules (Static vs Emulator Verification)',
       status: 'WARNING',
-      detail: 'Default-deny and owner-only PII controls are present, but published MCQ documents currently include correctIndex and explanation while public reads are allowed. Firestore rules cannot hide individual fields; split public question data from private answer data before marking this control PASS.',
+      detail:
+        'Default-deny rules and hardened staging rules (mcq_public/mcq_answers/admin_audit_logs/rate_limits) exist in repository; live staging deployment & Emulator verification require owner authorization.',
     },
     {
-      check: 'Contact Form Abuse Protection',
-      status: 'WARNING',
-      detail: 'Input validation and a honeypot are present, but the current submission throttle is browser localStorage and can be bypassed. Server-side shared rate limiting is not yet configured.',
+      check: 'MCQ Answer Confidentiality & Server Grading',
+      status: serverPosture
+        ? mcqSplitHealthy
+          ? 'PASS'
+          : 'WARNING'
+        : 'NOT CONFIGURED',
+      detail: serverPosture
+        ? `Public questions: ${serverPosture.collections.mcqPublicCount}, private answer keys: ${serverPosture.collections.mcqAnswersCount}, legacy mcqs: ${serverPosture.collections.legacyMcqsCount}. Run migration script if legacy count exceeds split collections.`
+        : serverPostureError ||
+          'Requires server Firebase Admin SDK credentials in Vercel Preview/Production to verify split collections and grade answers server-side.',
     },
     {
-      check: 'Admin Audit Log Integrity',
-      status: 'WARNING',
-      detail: 'Current admin audit entries are stored in browser localStorage and can be edited or cleared by that browser. They are operational notes, not authoritative tamper-resistant audit records.',
+      check: 'Server API & Shared Rate Limiter',
+      status: serverPosture?.serverConfigured
+        ? serverPosture.rateLimitSecretConfigured
+          ? 'PASS'
+          : 'WARNING'
+        : 'NOT CONFIGURED',
+      detail: serverPosture?.serverConfigured
+        ? `Admin SDK active (${serverPosture.credentialSource}, DB: ${serverPosture.databaseId}). ${
+            serverPosture.rateLimitSecretConfigured
+              ? 'HMAC secret configured for hashed Firestore rate-limit keys.'
+              : 'Set RATE_LIMIT_HMAC_SECRET in Vercel env vars for stronger hashed rate-limit keys.'
+          }`
+        : serverPostureError ||
+          'Server-side /api/contact, /api/quiz/grade, and /api/admin/audit endpoints require Vercel server credentials.',
+    },
+    {
+      check: 'Authoritative Server Audit Log',
+      status: serverPosture?.serverConfigured ? 'PASS' : 'NOT CONFIGURED',
+      detail: serverPosture?.serverConfigured
+        ? `${serverPosture.collections.serverAuditLogsCount} append-only record(s) persisted in admin_audit_logs.`
+        : 'Browser-local session activity is convenience-only and non-authoritative until Admin SDK credentials are configured.',
     },
     {
       check: 'Owner Authentication & MFA',
-      status: 'WARNING',
+      status:
+        posture.mfaEnrolledCount > 0 || serverPosture?.verifiedSecondFactorClaim
+          ? 'PASS'
+          : 'WARNING',
       detail:
-        posture.mfaEnrolledCount > 0
-          ? `${posture.mfaEnrolledCount} Firebase MFA factor(s) enrolled, but the admin route does not yet enforce MFA on every privileged session.`
-          : 'No Firebase Auth second factor is enrolled, and the admin route does not enforce MFA. Enroll and test recovery before enabling an enforcement gate.',
+        posture.mfaEnrolledCount > 0 || serverPosture?.verifiedSecondFactorClaim
+          ? 'Second-factor authentication detected on current owner session.'
+          : 'Google sign-in verified; no Firebase Auth MFA factor enrolled. Verify Google Account 2-Step Verification; Firebase TOTP MFA requires Identity Platform (may require Blaze billing approval).',
     },
     {
       check: 'Firebase App Check (Bot Abuse Guard)',
-      status: posture.appCheckInitError ? 'FAILED' : 'WARNING',
+      status: posture.appCheckInitError
+        ? 'FAILED'
+        : posture.appCheckConfigured
+          ? serverPosture?.appCheckEnforceApi
+            ? 'PASS'
+            : 'WARNING'
+          : 'NOT CONFIGURED',
       detail: posture.appCheckInitError
         ? `Initialization error: ${posture.appCheckInitError}`
         : posture.appCheckConfigured
-          ? `reCAPTCHA ${posture.appCheckProvider === 'v3' ? 'v3' : 'Enterprise'} client SDK initialized${posture.appCheckDebugMode ? ' (localhost debug mode)' : ''}. Client initialization does not prove Firebase Console enforcement is enabled; verify valid-token metrics and enforcement separately.`
-          : 'App Check is not initialized in this browser session. Configure the correct site key, verify valid-token metrics, then enable Firebase Console enforcement in a controlled rollout.',
+          ? `reCAPTCHA ${posture.appCheckProvider === 'v3' ? 'v3' : 'Enterprise'} client SDK active${
+              posture.appCheckDebugMode ? ' (localhost debug mode)' : ''
+            }. API enforcement: ${serverPosture?.appCheckEnforceApi ? 'ENFORCED' : 'MONITORING ONLY'}.`
+          : 'Requires VITE_RECAPTCHA_SITE_KEY in Vercel environment variables, redeploy, and App Check monitoring before enforcing.',
     },
     {
-      check: 'Production HTTP Security Headers & CSP',
-      status: isLocalHost ? 'WARNING' : 'PASS',
+      check: 'HTTP Security Headers & CSP (vercel.json)',
+      status: isLocalHost ? 'WARNING' : 'WARNING',
       detail: isLocalHost
-        ? 'Configured in vercel.json for production deployment; Vite localhost dev server does not apply Vercel edge headers.'
-        : 'HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and scoped CSP configured in vercel.json.',
+        ? 'Configured in vercel.json for Vercel deployments; Vite localhost dev server does not apply edge headers.'
+        : 'HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and CSP are configured in vercel.json. Verify live response headers externally after deployment (style-src retains unsafe-inline for runtime theme variables).',
     },
     {
       check: 'Upload & External Link Sanitization',
-      status: 'PASS',
-      detail: 'Magic-byte + MIME + extension validation blocks SVG/HTML uploads; http/https-only link validator enforced.',
+      status: 'WARNING',
+      detail:
+        'Client magic-byte/OOXML/UTF-8 checks + staging rule MIME allowlist block SVG/HTML uploads; defense-in-depth server scanning is not configured for direct third-party hosting.',
     },
     {
       check: 'Scheduled GCS Cloud Firestore Exports',
@@ -231,6 +359,7 @@ export function AdminSecurityBackupPanel({
   ];
 
   const handleDownloadBackupJson = async () => {
+    if (restoreMutex.isLocked() || busyRestore || !exportMutex.tryAcquire()) return;
     setBusyExport(true);
     try {
       const { bundle, serialized, bytes } = await createSiteBackupBundle({
@@ -295,6 +424,14 @@ export function AdminSecurityBackupPanel({
       setAuditEntries(
         appendAdminAuditEntry('Database Backup Downloaded', `${totalRecords} records · ${formatFileSize(bytes)}`, 'PASS')
       );
+      void postServerAuditEvent(
+        'database_backup_downloaded',
+        `${totalRecords} records · ${formatFileSize(bytes)}`,
+        'PASS',
+        { totalRecords, bytes }
+      ).then((ok) => {
+        if (ok) void refreshServerSecurityData();
+      });
       onNotify(`Backup JSON downloaded (${formatFileSize(bytes)}, ${totalRecords} records).`);
     } catch (err) {
       const errorText = err instanceof Error ? err.message : 'Backup export failed.';
@@ -310,18 +447,63 @@ export function AdminSecurityBackupPanel({
         message: errorText,
       });
       setAuditEntries(appendAdminAuditEntry('Database Backup Failed', errorText, 'FAILED'));
+      void postServerAuditEvent('database_backup_failed', errorText.slice(0, 120), 'FAILED');
       onNotify(errorText);
     } finally {
+      exportMutex.release();
       setBusyExport(false);
     }
   };
 
+  const captureVerifiedReportState = async (
+    initialReport: DryRunRestoreReport
+  ): Promise<DryRunRestoreReport> => {
+    if (!initialReport.ok) {
+      setDryRunSnapshots(null);
+      setVerifiedFingerprint('');
+      return initialReport;
+    }
+
+    try {
+      const snapshots = await captureRestorePreconditionSnapshots(initialReport);
+      const fingerprint =
+        initialReport.computedChecksum ||
+        (initialReport.siteOnlyData
+          ? await computeSha256Hex(JSON.stringify(initialReport.siteOnlyData))
+          : 'site-only');
+      setDryRunSnapshots(snapshots);
+      setVerifiedFingerprint(fingerprint);
+      return initialReport;
+    } catch (snapErr) {
+      const snapMsg =
+        snapErr instanceof Error
+          ? snapErr.message
+          : 'Unable to capture live Firestore precondition snapshots before restore.';
+      setDryRunSnapshots(null);
+      setVerifiedFingerprint('');
+      return {
+        ...initialReport,
+        ok: false,
+        restoreScope: 'invalid',
+        errors: [...initialReport.errors, snapMsg],
+        bundle: null,
+        siteOnlyData: null,
+      };
+    }
+  };
+
   const handleRunLiveSelfTest = async () => {
+    if (exportMutex.isLocked() || busyExport || !restoreMutex.tryAcquire()) return;
     setBusyRestore(true);
     setAcknowledgeOverwrite(false);
     setConfirmRestoreText('');
+    setRestoreResult(null);
+    setRestoreProgress(null);
+    setDryRunSnapshots(null);
+    setVerifiedFingerprint('');
+    setResumedDocStates({});
     try {
-      const { bundle, bytes } = await createSiteBackupBundle({
+      const { serialized, bytes } = await createSiteBackupBundle({
         siteData,
         projects,
         articles,
@@ -334,8 +516,10 @@ export function AdminSecurityBackupPanel({
         includeContactPii: false,
         includeMediaAssets: includeMedia,
       });
-      const report = await validateAndDryRunRestore(JSON.stringify(bundle));
+      const initialReport = await validateAndDryRunRestore(serialized);
+      const report = await captureVerifiedReportState(initialReport);
       setDryRunReport(report);
+      setVerifiedRawInput(serialized);
       setVerifiedFileBytes(bytes);
       setVerifiedFileName('In-Memory Snapshot Verification');
 
@@ -355,7 +539,7 @@ export function AdminSecurityBackupPanel({
           createdAt: new Date().toISOString(),
           totalRecords,
           bytes,
-          checksumPrefix: report.computedChecksum.slice(0, 12),
+          checksumPrefix: report.computedChecksum.slice(0, 12) || 'none',
           note: report.ok
             ? `Snapshot verification passed (${formatFileSize(bytes)}, SHA-256 match).`
             : report.errors[0] || 'Backup verification detected schema errors.',
@@ -368,21 +552,121 @@ export function AdminSecurityBackupPanel({
           report.ok ? 'PASS' : 'FAILED'
         )
       );
+      void postServerAuditEvent(
+        report.ok ? 'backup_dry_run_passed' : 'backup_dry_run_failed',
+        `${totalRecords} records validated`,
+        report.ok ? 'PASS' : 'FAILED',
+        { totalRecords }
+      );
+    } catch (err) {
+      setDryRunSnapshots(null);
+      setVerifiedFingerprint('');
+      const msg = err instanceof Error ? err.message : 'Unable to verify snapshot.';
+      setDryRunReport({
+        ok: false,
+        restoreScope: 'invalid',
+        formatLabel: 'Pre-Verification Error',
+        backupVersion: null,
+        siteDataAvailable: false,
+        checksumValid: false,
+        checksumAlgorithm: 'NONE',
+        checksumTrustNote: '',
+        expectedChecksum: '',
+        computedChecksum: '',
+        createdAt: '',
+        projectId: '',
+        includesContactPii: false,
+        includesMediaAssets: false,
+        mediaAssetsTotalBytes: 0,
+        danglingMediaIds: [],
+        recordCounts: {
+          projects: 0,
+          articles: 0,
+          loksewa_notes: 0,
+          nrb_notes: 0,
+          resources: 0,
+          mcqs: 0,
+          contact_messages: 0,
+          mediaAssets: 0,
+        },
+        plannedOperationsCount: 0,
+        protectedCollections: ['contact_messages', 'firebase_auth'],
+        errors: [msg],
+        warnings: [],
+        bundle: null,
+        siteOnlyData: null,
+      });
+      onNotify(msg);
     } finally {
+      restoreMutex.release();
       setBusyRestore(false);
     }
   };
 
   const handleUploadBackupForDryRun = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || exportMutex.isLocked() || busyExport || !restoreMutex.tryAcquire()) {
+      e.target.value = '';
+      return;
+    }
+
     setBusyRestore(true);
     setAcknowledgeOverwrite(false);
     setConfirmRestoreText('');
+    setRestoreResult(null);
+    setRestoreProgress(null);
+    setDryRunSnapshots(null);
+    setVerifiedFingerprint('');
+    setResumedDocStates({});
+
     try {
+      const fileCheck = validateBackupFileMetadata(file, MAX_BUNDLE_BACKUP_FILE_BYTES);
+      if (!fileCheck.ok) {
+        setVerifiedRawInput(null);
+        setVerifiedFileBytes(file.size || 0);
+        setVerifiedFileName(file.name);
+        setDryRunReport({
+          ok: false,
+          restoreScope: 'invalid',
+          formatLabel: 'Rejected Before Parsing',
+          backupVersion: null,
+          siteDataAvailable: false,
+          checksumValid: false,
+          checksumAlgorithm: 'NONE',
+          checksumTrustNote: '',
+          expectedChecksum: '',
+          computedChecksum: '',
+          createdAt: '',
+          projectId: '',
+          includesContactPii: false,
+          includesMediaAssets: false,
+          mediaAssetsTotalBytes: 0,
+          danglingMediaIds: [],
+          recordCounts: {
+            projects: 0,
+            articles: 0,
+            loksewa_notes: 0,
+            nrb_notes: 0,
+            resources: 0,
+            mcqs: 0,
+            contact_messages: 0,
+            mediaAssets: 0,
+          },
+          plannedOperationsCount: 0,
+          protectedCollections: ['contact_messages', 'firebase_auth'],
+          errors: [fileCheck.error || 'Unsupported backup file.'],
+          warnings: [],
+          bundle: null,
+          siteOnlyData: null,
+        });
+        return;
+      }
+
       const text = await file.text();
-      const report = await validateAndDryRunRestore(text);
+      const initialReport = await validateAndDryRunRestore(text);
+      const report = await captureVerifiedReportState(initialReport);
       setDryRunReport(report);
+      setVerifiedRawInput(text);
       setVerifiedFileBytes(file.size);
       setVerifiedFileName(file.name);
 
@@ -402,60 +686,167 @@ export function AdminSecurityBackupPanel({
           createdAt: new Date().toISOString(),
           totalRecords,
           bytes: file.size,
-          checksumPrefix: report.computedChecksum.slice(0, 12) || 'invalid',
+          checksumPrefix: report.computedChecksum.slice(0, 12) || 'none',
           note: report.ok
-            ? `File "${file.name}" (${formatFileSize(file.size)}) passed SHA-256 & schema check.`
+            ? `File "${file.name}" (${formatFileSize(file.size)}) passed verification (${report.formatLabel}).`
             : report.errors[0] || 'Uploaded backup failed verification.',
         })
       );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to read or verify backup file.';
+      setDryRunSnapshots(null);
+      setVerifiedFingerprint('');
+      onNotify(msg);
     } finally {
+      restoreMutex.release();
       setBusyRestore(false);
       e.target.value = '';
     }
   };
 
-  const handleApplyVerifiedRestore = async () => {
-    if (
-      !ownerUid ||
-      !dryRunReport?.ok ||
-      !dryRunReport.bundle ||
-      !acknowledgeOverwrite ||
-      confirmRestoreText !== 'RESTORE'
-    ) {
+  const handleApplyVerifiedRestore = async (
+    mode: 'initial' | 'resume' = 'initial',
+    checkpointOverride?: RestoreSessionCheckpoint
+  ) => {
+    const restoreSource = verifiedRawInput || dryRunReport?.bundle || dryRunReport?.siteOnlyData;
+    if (!ownerUid || !dryRunReport?.ok || !restoreSource) {
       return;
     }
+
+    let resumeCompletedKeys: string[] = [];
+    let resumeDocStatesArg: Record<string, RemoteDocState> = {};
+    let activeSnapshots: Record<string, RemoteDocState> | null = dryRunSnapshots;
+
+    if (mode === 'resume') {
+      const targetCheckpoint = checkpointOverride ?? savedCheckpoint;
+      const resumability = evaluateRestoreResumability({
+        checkpoint: targetCheckpoint,
+        verifiedChecksum: verifiedFingerprint || dryRunReport.computedChecksum || 'site-only',
+        report: dryRunReport,
+        dryRunSnapshots,
+      });
+      if (!resumability.canResume || !resumability.baselineSnapshots) {
+        onNotify(resumability.reason || 'Checkpoint cannot be resumed safely.');
+        return;
+      }
+      resumeCompletedKeys = resumability.resumeCompletedKeys;
+      resumeDocStatesArg = resumability.resumedDocStates;
+      activeSnapshots = resumability.baselineSnapshots;
+    } else {
+      if (!activeSnapshots || !acknowledgeOverwrite || confirmRestoreText !== 'RESTORE') {
+        return;
+      }
+    }
+
+    if (exportMutex.isLocked() || busyExport || !restoreMutex.tryAcquire()) {
+      return;
+    }
+
     setBusyRestore(true);
+    setRestoreResult(null);
+    setRestoreProgress({
+      completed: resumeCompletedKeys.length,
+      total: dryRunReport.plannedOperationsCount,
+      currentLabel:
+        mode === 'resume'
+          ? 'Reconciling previous restore state against Firestore...'
+          : 'Validating & starting restore...',
+    });
+
     try {
       const res = await restoreNonPiiBackupToFirestore(
-        dryRunReport.bundle,
+        restoreSource,
         ownerUid,
-        mediaCache
+        mediaCache,
+        {
+          resumeCompletedKeys,
+          dryRunSnapshots: activeSnapshots,
+          resumedDocStates: resumeDocStatesArg,
+          onProgress: (p) => setRestoreProgress(p),
+        }
       );
+
+      setRestoreResult(res);
       setHistoryLog(
         appendBackupHistoryLog({
           type: 'live_restore',
-          status: 'PASS',
+          status: res.ok ? 'PASS' : 'FAILED',
           createdAt: new Date().toISOString(),
           totalRecords: res.restoredRecords,
           bytes: verifiedFileBytes,
-          checksumPrefix: dryRunReport.computedChecksum.slice(0, 12),
-          note: `Restored ${res.restoredRecords} verified CMS records to Firestore.`,
+          checksumPrefix: dryRunReport.computedChecksum.slice(0, 12) || 'site-only',
+          note: res.message,
         })
       );
       setAuditEntries(
-        appendAdminAuditEntry('Live CMS Restored', `${res.restoredRecords} records`, 'PASS')
+        appendAdminAuditEntry(
+          res.ok ? 'Live CMS Restored' : 'Live CMS Partial Failure',
+          `${res.restoredRecords}/${res.totalPlanned} operations`,
+          res.ok ? 'PASS' : 'FAILED'
+        )
       );
-      setAcknowledgeOverwrite(false);
-      setConfirmRestoreText('');
-      onNotify(`Successfully restored ${res.restoredRecords} verified CMS records from backup.`);
+      void postServerAuditEvent(
+        res.ok ? 'live_cms_restore_completed' : 'live_cms_restore_failed',
+        `${res.restoredRecords}/${res.totalPlanned} operations`,
+        res.ok ? 'PASS' : 'FAILED',
+        { restoredRecords: res.restoredRecords, totalPlanned: res.totalPlanned }
+      ).then((ok) => {
+        if (ok) void refreshServerSecurityData();
+      });
+
+      if (res.ok) {
+        clearRestoreCheckpointFromSession();
+        setSavedCheckpoint(null);
+        setResumedDocStates({});
+        setAcknowledgeOverwrite(false);
+        setConfirmRestoreText('');
+        onNotify(res.message);
+      } else {
+        setResumedDocStates(res.reconciledDocStates);
+        const checkpoint: RestoreSessionCheckpoint = {
+          checksumSha256: verifiedFingerprint || dryRunReport.computedChecksum || 'site-only',
+          restoreScope: res.restoreScope,
+          totalPlanned: res.totalPlanned,
+          succeededKeys: res.succeededKeys,
+          pendingKeys: res.pendingKeys,
+          dryRunSnapshots: activeSnapshots,
+          reconciledDocStates: res.reconciledDocStates,
+          updatedAt: new Date().toISOString(),
+        };
+        saveRestoreCheckpointToSession(checkpoint);
+        setSavedCheckpoint(checkpoint);
+        onNotify(res.message);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Restore failed.';
       setAuditEntries(appendAdminAuditEntry('Live CMS Restore Failed', msg, 'FAILED'));
+      void postServerAuditEvent('live_cms_restore_failed', msg.slice(0, 120), 'FAILED');
       onNotify(msg);
     } finally {
+      restoreMutex.release();
       setBusyRestore(false);
     }
   };
+
+  const handleDiscardSavedCheckpoint = () => {
+    if (exportMutex.isLocked() || restoreMutex.isLocked() || busyExport || busyRestore) return;
+    clearRestoreCheckpointFromSession();
+    setSavedCheckpoint(null);
+    setResumedDocStates({});
+    onNotify('Saved restore checkpoint discarded.');
+  };
+
+  const activeVerifiedChecksum =
+    verifiedFingerprint || dryRunReport?.computedChecksum || (dryRunReport?.siteOnlyData ? 'site-only' : '');
+  const savedCheckpointEvaluation =
+    dryRunReport?.ok && savedCheckpoint
+      ? evaluateRestoreResumability({
+          checkpoint: savedCheckpoint,
+          verifiedChecksum: activeVerifiedChecksum,
+          report: dryRunReport,
+          dryRunSnapshots,
+        })
+      : null;
 
   return (
     <div className="space-y-8">
@@ -574,7 +965,7 @@ export function AdminSecurityBackupPanel({
 
           <button
             type="button"
-            disabled={busyExport}
+            disabled={busyExport || busyRestore}
             onClick={() => void handleDownloadBackupJson()}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[var(--brand-accent)] rounded-md hover:opacity-95 disabled:opacity-60"
           >
@@ -643,7 +1034,7 @@ export function AdminSecurityBackupPanel({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              disabled={busyRestore}
+              disabled={busyExport || busyRestore}
               onClick={() => void handleRunLiveSelfTest()}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--brand-primary)] dark:bg-[var(--brand-accent)] rounded-md hover:opacity-95 disabled:opacity-60"
             >
@@ -660,14 +1051,57 @@ export function AdminSecurityBackupPanel({
             />
             <button
               type="button"
-              disabled={busyRestore}
+              disabled={busyExport || busyRestore}
               onClick={() => restoreFileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-md hover:border-[var(--brand-accent)]"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-md hover:border-[var(--brand-accent)] disabled:opacity-60"
             >
               <Upload className="w-3.5 h-3.5 text-[var(--brand-accent)]" aria-hidden="true" />
               <span>Verify Backup File (.json)</span>
             </button>
           </div>
+
+          {busyRestore && (
+            <div className="p-3 rounded-md bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <strong>Operation active — do not close or refresh this tab.</strong> Leaving mid-restore can leave Firestore partially updated across collections.
+              </div>
+            </div>
+          )}
+
+          {savedCheckpoint && !dryRunReport?.ok && (
+            <div className="p-3.5 rounded-md bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-800 text-xs space-y-2">
+              <div className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Unfinished Restore Checkpoint Found ({savedCheckpoint.succeededKeys.length}/
+                  {savedCheckpoint.totalPlanned} completed)
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                For security and storage safety, raw backup payloads and media blobs are <strong>never</strong> stored in browser storage. To reconcile already-written documents against Firestore and resume the remaining {savedCheckpoint.pendingKeys.length} pending operation(s), re-upload and verify the exact same <code className="font-mono">.json</code> backup file (SHA-256 prefix:{' '}
+                <code className="font-mono">{savedCheckpoint.checksumSha256.slice(0, 12)}…</code>).
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busyExport || busyRestore}
+                  onClick={() => restoreFileInputRef.current?.click()}
+                  className="px-3 py-1.5 text-[11px] font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded disabled:opacity-50"
+                >
+                  Re-Upload Backup File to Resume
+                </button>
+                <button
+                  type="button"
+                  disabled={busyExport || busyRestore}
+                  onClick={handleDiscardSavedCheckpoint}
+                  className="px-3 py-1.5 text-[11px] font-semibold border border-amber-400/70 text-amber-900 dark:text-amber-200 rounded hover:bg-amber-100/60 dark:hover:bg-amber-900/30 disabled:opacity-50"
+                >
+                  Discard Checkpoint
+                </button>
+              </div>
+            </div>
+          )}
 
           {dryRunReport && (
             <div className="p-4 rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
@@ -678,19 +1112,56 @@ export function AdminSecurityBackupPanel({
                 <StatusBadge status={dryRunReport.ok ? 'PASS' : 'FAILED'} />
               </div>
 
+              <div className="text-[11px] font-medium text-[var(--brand-primary)] dark:text-slate-200">
+                Format: {dryRunReport.formatLabel}
+                {dryRunReport.backupVersion !== null ? ` · Version ${dryRunReport.backupVersion}` : ''}
+              </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-[#687386] dark:text-slate-300 tabular-nums">
                 <div>Created: {dryRunReport.createdAt ? formatReadableTimestamp(dryRunReport.createdAt) : '—'}</div>
-                <div>Size: {verifiedFileBytes > 0 ? formatFileSize(verifiedFileBytes) : '—'}</div>
-                <div>SHA-256: {dryRunReport.checksumValid ? 'MATCH' : 'MISMATCH'}</div>
+                <div>File Size: {verifiedFileBytes > 0 ? formatFileSize(verifiedFileBytes) : '—'}</div>
+                <div>
+                  Integrity:{' '}
+                  {dryRunReport.checksumAlgorithm === 'NONE'
+                    ? 'No Checksum (Legacy)'
+                    : dryRunReport.checksumAlgorithm === 'UNAVAILABLE'
+                      ? 'SHA-256 Unavailable'
+                      : dryRunReport.checksumValid
+                        ? 'SHA-256 MATCH'
+                        : 'SHA-256 MISMATCH'}
+                </div>
+                <div>Site Config: {dryRunReport.siteDataAvailable ? 'Ready' : 'Missing'}</div>
                 <div>Projects: {dryRunReport.recordCounts.projects}</div>
                 <div>Articles: {dryRunReport.recordCounts.articles}</div>
                 <div>Loksewa: {dryRunReport.recordCounts.loksewa_notes}</div>
                 <div>NRB: {dryRunReport.recordCounts.nrb_notes}</div>
                 <div>Resources: {dryRunReport.recordCounts.resources}</div>
                 <div>MCQs: {dryRunReport.recordCounts.mcqs}</div>
-                <div>Media: {dryRunReport.includesMediaAssets ? `Included (${dryRunReport.recordCounts.mediaAssets})` : 'Excluded'}</div>
-                <div>Contact PII: {dryRunReport.includesContactPii ? `Included (${dryRunReport.recordCounts.contact_messages})` : 'Excluded'}</div>
+                <div>
+                  Media:{' '}
+                  {dryRunReport.includesMediaAssets
+                    ? `${dryRunReport.recordCounts.mediaAssets} (${formatFileSize(dryRunReport.mediaAssetsTotalBytes)})`
+                    : 'None'}
+                </div>
+                <div>
+                  Contact PII:{' '}
+                  {dryRunReport.includesContactPii
+                    ? `Present (${dryRunReport.recordCounts.contact_messages}, Untouched)`
+                    : 'Excluded'}
+                </div>
               </div>
+
+              {dryRunReport.ok && (
+                <div className="p-2.5 rounded bg-white/80 dark:bg-[#0B1933] border border-slate-200/80 dark:border-slate-800 text-[11px] text-[#687386] dark:text-slate-300 space-y-1">
+                  <div>
+                    <strong>Restore Plan:</strong> {dryRunReport.plannedOperationsCount} upsert operation(s) queued.{' '}
+                    <strong>Protected / Untouched:</strong> {dryRunReport.protectedCollections.join(', ')}.
+                  </div>
+                  {dryRunReport.checksumTrustNote && (
+                    <div className="text-[10.5px] opacity-90">{dryRunReport.checksumTrustNote}</div>
+                  )}
+                </div>
+              )}
 
               {dryRunReport.warnings.length > 0 && (
                 <ul className="text-amber-700 dark:text-amber-400 text-[11px] space-y-1">
@@ -708,11 +1179,125 @@ export function AdminSecurityBackupPanel({
                 </ul>
               )}
 
+              {restoreProgress && busyRestore && (
+                <div className="p-2.5 rounded bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-[11px] text-blue-800 dark:text-blue-200">
+                  Restoring ({restoreProgress.completed}/{restoreProgress.total}): {restoreProgress.currentLabel}
+                </div>
+              )}
+
+              {restoreResult && (
+                <div
+                  className={`p-3 rounded border text-[11px] space-y-1.5 ${
+                    restoreResult.ok
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  <div className="font-semibold">{restoreResult.message}</div>
+                  <div>
+                    Completed: {restoreResult.succeededKeys.length} · Failed: {restoreResult.failedOperations.length} · Pending:{' '}
+                    {restoreResult.pendingKeys.length}
+                    {restoreResult.reconciledSkippedCount > 0
+                      ? ` · Verified against Firestore: ${restoreResult.reconciledSkippedCount}`
+                      : ''}{' '}
+                    (Multi-collection writes run sequentially and are not globally atomic.)
+                  </div>
+                  {!restoreResult.ok && restoreResult.pendingKeys.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busyExport || busyRestore || !ownerUid}
+                        onClick={() =>
+                          void handleApplyVerifiedRestore('resume', {
+                            checksumSha256: activeVerifiedChecksum,
+                            restoreScope: restoreResult.restoreScope,
+                            totalPlanned: restoreResult.totalPlanned,
+                            succeededKeys: restoreResult.succeededKeys,
+                            pendingKeys: restoreResult.pendingKeys,
+                            dryRunSnapshots: restoreResult.dryRunSnapshots,
+                            reconciledDocStates: restoreResult.reconciledDocStates,
+                            updatedAt: new Date().toISOString(),
+                          })
+                        }
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded disabled:opacity-50"
+                      >
+                        Resume Remaining Operations ({restoreResult.pendingKeys.length} pending)
+                      </button>
+                      {savedCheckpoint && (
+                        <button
+                          type="button"
+                          disabled={busyExport || busyRestore}
+                          onClick={handleDiscardSavedCheckpoint}
+                          className="px-3 py-1.5 text-xs font-semibold border border-rose-400/70 text-rose-700 dark:text-rose-200 rounded hover:bg-rose-100/60 dark:hover:bg-rose-900/30 disabled:opacity-50"
+                        >
+                          Discard Checkpoint
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {dryRunReport.ok &&
+                savedCheckpoint &&
+                savedCheckpointEvaluation?.canResume &&
+                !restoreResult && (
+                  <div className="p-3 rounded bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-800 text-[11px] space-y-2">
+                    <div className="font-semibold text-amber-900 dark:text-amber-200">
+                      Matching Saved Checkpoint ({savedCheckpointEvaluation.completedCount}/
+                      {savedCheckpointEvaluation.totalPlanned} completed)
+                    </div>
+                    <p className="text-amber-900/90 dark:text-amber-200/90">
+                      This verified backup matches your unfinished restore checkpoint. Resuming reconciles every previously completed step directly against live Firestore before skipping or re-running.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busyExport || busyRestore || !ownerUid}
+                        onClick={() => void handleApplyVerifiedRestore('resume', savedCheckpoint)}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded disabled:opacity-50"
+                      >
+                        Resume Unfinished Restore ({savedCheckpointEvaluation.pendingCount} pending)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyExport || busyRestore}
+                        onClick={handleDiscardSavedCheckpoint}
+                        className="px-3 py-1.5 text-xs font-semibold border border-amber-400/70 text-amber-900 dark:text-amber-200 rounded"
+                      >
+                        Discard Checkpoint
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {dryRunReport.ok &&
+                savedCheckpoint &&
+                savedCheckpointEvaluation &&
+                !savedCheckpointEvaluation.canResume &&
+                !restoreResult && (
+                  <div className="p-3 rounded bg-slate-100/90 dark:bg-slate-900/60 border border-slate-300 dark:border-slate-700 text-[11px] space-y-2 text-slate-700 dark:text-slate-300">
+                    <div>
+                      <strong>Saved Checkpoint Notice:</strong> {savedCheckpointEvaluation.reason}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyExport || busyRestore}
+                      onClick={handleDiscardSavedCheckpoint}
+                      className="px-3 py-1 text-[11px] font-semibold border border-slate-400/70 rounded"
+                    >
+                      Discard Old Checkpoint
+                    </button>
+                  </div>
+                )}
+
               {/* Separate Multi-Step Confirmation Gate for Production Restore */}
               {dryRunReport.ok && (
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
                   <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
-                    Manual Production Restore Gate (Requires Verification + Confirmation)
+                    {dryRunReport.restoreScope === 'site_data_only'
+                      ? 'Manual Production Restore Gate — Site Config Only'
+                      : 'Manual Production Restore Gate (Requires Verification + Confirmation)'}
                   </div>
                   <label className="flex items-start gap-2 text-[11px] text-[#687386] dark:text-slate-300 cursor-pointer">
                     <input
@@ -722,7 +1307,9 @@ export function AdminSecurityBackupPanel({
                       className="mt-0.5"
                     />
                     <span>
-                      I confirm I want to overwrite selected CMS collections (projects, articles, notes, resources, MCQs) in production Firestore. Private contact messages and auth accounts are never modified.
+                      {dryRunReport.restoreScope === 'site_data_only'
+                        ? 'I confirm I want to restore ONLY Site Settings & Layout (portfolio_site/main) from this legacy JSON. Projects, articles, Loksewa/NRB notes, resources, MCQs, contact messages, and auth accounts will remain untouched.'
+                        : 'I confirm I want to overwrite Site Config and selected CMS collections (projects, articles, notes, resources, MCQs) in Firestore. Existing records not in this backup are not deleted, and private contact messages and auth accounts are never modified.'}
                     </span>
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
@@ -736,15 +1323,18 @@ export function AdminSecurityBackupPanel({
                     <button
                       type="button"
                       disabled={
+                        busyExport ||
                         busyRestore ||
                         !ownerUid ||
                         !acknowledgeOverwrite ||
                         confirmRestoreText !== 'RESTORE'
                       }
-                      onClick={() => void handleApplyVerifiedRestore()}
+                      onClick={() => void handleApplyVerifiedRestore('initial')}
                       className="px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded disabled:opacity-40"
                     >
-                      Restore Selected CMS Collections
+                      {dryRunReport.restoreScope === 'site_data_only'
+                        ? 'Restore Site Config Only'
+                        : 'Restore Selected CMS Collections'}
                     </button>
                   </div>
                 </div>
@@ -794,34 +1384,51 @@ export function AdminSecurityBackupPanel({
           style={{ borderRadius: 'var(--radius-card)' }}
           className="p-6 bg-white dark:bg-[#0B1933] border border-slate-200/90 dark:border-slate-800 space-y-3"
         >
-          <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
-            Recent Admin Session Activity (This Browser Only)
-          </h3>
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-            Local troubleshooting history only. It can be cleared or edited in this browser and is not a trusted, central, or tamper-resistant security audit log.
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+              Authoritative Server Audit Log (admin_audit_logs)
+            </h3>
+            <button
+              type="button"
+              onClick={() => void refreshServerSecurityData()}
+              className="text-[11px] font-semibold text-[var(--brand-accent)] hover:underline"
+            >
+              Refresh
+            </button>
           </div>
-          {auditEntries.length === 0 ? (
-            <p className="text-xs text-[#687386] dark:text-slate-400">
-              Local activity entries appear as admin exports, tests, or sign-in verifications occur.
-            </p>
-          ) : (
+          {serverAuditEntries.length > 0 ? (
             <div className="divide-y divide-slate-200/70 dark:divide-slate-800 text-xs">
-              {auditEntries.slice(0, 6).map((entry) => (
+              {serverAuditEntries.slice(0, 6).map((entry) => (
                 <div key={entry.id} className="py-2.5 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-semibold text-[var(--brand-primary)] dark:text-white">
                       {entry.action}
                     </div>
-                    <div className="text-[#687386] dark:text-slate-400 truncate">{entry.target}</div>
+                    <div className="text-[#687386] dark:text-slate-400 truncate">
+                      {entry.target} · {entry.actorEmail}
+                    </div>
                   </div>
                   <div className="text-right shrink-0">
                     <StatusBadge status={entry.status} />
                     <div className="text-[11px] font-mono tabular-nums text-[#687386] dark:text-slate-400 mt-0.5">
-                      {entry.timestamp.slice(0, 16).replace('T', ' ')}
+                      {entry.createdAtIso.slice(0, 16).replace('T', ' ')}
                     </div>
                   </div>
                 </div>
               ))}
+            </div>
+          ) : (
+            <div className="text-xs text-[#687386] dark:text-slate-400 space-y-1">
+              <p>
+                {serverAuditError
+                  ? `Server audit log unavailable: ${serverAuditError}`
+                  : 'No server-persisted audit events recorded yet.'}
+              </p>
+              {auditEntries.length > 0 && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Browser-local convenience history ({auditEntries.length} items) is stored locally and is NOT an authoritative audit log.
+                </p>
+              )}
             </div>
           )}
         </div>
