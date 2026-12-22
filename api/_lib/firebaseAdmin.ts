@@ -101,7 +101,9 @@ export function getServerFirebaseConfigStatus(): ServerFirebaseConfigStatus {
     ownerEmailConfigured: Boolean((process.env.ADMIN_OWNER_EMAIL || '').trim()),
     appCheckEnforceApi:
       (process.env.APPCHECK_ENFORCE_API || '').trim().toLowerCase() === 'true',
-    rateLimitSecretConfigured: Boolean((process.env.RATE_LIMIT_HMAC_SECRET || '').trim()),
+    rateLimitSecretConfigured: Boolean(
+      (process.env.RATE_LIMIT_HMAC_SECRET || process.env.RATE_LIMIT_HASH_SECRET || '').trim()
+    ),
   };
 }
 
