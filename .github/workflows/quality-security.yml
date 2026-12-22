@@ -30,6 +30,10 @@ jobs:
         run: bun install
       - name: Typecheck application and API
         run: npm run lint
+      - name: Run security remediation regression tests
+        run: |
+          bunx tsx --test tests/securityRemediation.test.ts
+          bunx tsx --test src/utils/backupValidation.test.ts
       - name: Audit locked dependencies for high and critical vulnerabilities
         run: bun audit --audit-level=high
       - name: Build production bundle
