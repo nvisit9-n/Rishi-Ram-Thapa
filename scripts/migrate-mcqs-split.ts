@@ -84,7 +84,8 @@ async function main(): Promise<void> {
       }
     }
 
-    // Verify ALL mcq_public docs (including any orphans) never leak answer fields
+    // Verify ALL split documents, not only those referenced by legacy MCQs.
+    // This catches stale/orphaned records that could otherwise hide a partial migration.
     for (const [pubId, pubData] of publicById.entries()) {
       if ('correctIndex' in pubData || 'explanation' in pubData) {
         console.error(`LEAK DETECTED in mcq_public/${pubId}: contains answer key fields!`);
@@ -92,6 +93,21 @@ async function main(): Promise<void> {
       }
       if (!answerById.has(pubId)) {
         console.error(`ORPHAN mcq_public/${pubId}: missing matching mcq_answers doc`);
+        mismatches++;
+      }
+      if (!legacySnap.docs.some((legacyDoc) => legacyDoc.id === pubId)) {
+        console.error(`ORPHAN mcq_public/${pubId}: missing matching legacy mcqs doc`);
+        mismatches++;
+      }
+    }
+
+    for (const answerId of answerById.keys()) {
+      if (!publicById.has(answerId)) {
+        console.error(`ORPHAN mcq_answers/${answerId}: missing matching mcq_public doc`);
+        mismatches++;
+      }
+      if (!legacySnap.docs.some((legacyDoc) => legacyDoc.id === answerId)) {
+        console.error(`ORPHAN mcq_answers/${answerId}: missing matching legacy mcqs doc`);
         mismatches++;
       }
     }
