@@ -21,6 +21,7 @@ import { isDecodedTokenOwner } from '../api/_lib/auth';
 import {
   BodyParseError,
   extractClientIp,
+  hashIdentifier,
   isOriginAllowed,
   parseJsonBody,
   parseSafeJsonObject,
@@ -281,6 +282,29 @@ async function run(): Promise<void> {
 
     const missing = gradeMcqSubmissions([{ questionId: 'mcq-missing', selectedIndex: 0 }], answerMap);
     assert(!missing.ok && missing.missingIds?.includes('mcq-missing'), 'missing question rejected');
+  });
+
+  await test('Rate-limit HMAC honors the configured Vercel compatibility secret', () => {
+    const previousHmac = process.env.RATE_LIMIT_HMAC_SECRET;
+    const previousAlias = process.env.RATE_LIMIT_HASH_SECRET;
+    const previousFirebaseKey = process.env.FIREBASE_PRIVATE_KEY;
+    try {
+      delete process.env.RATE_LIMIT_HMAC_SECRET;
+      delete process.env.FIREBASE_PRIVATE_KEY;
+      process.env.RATE_LIMIT_HASH_SECRET = 'test-secret-one';
+      const first = hashIdentifier('contact', 'User@Example.com');
+      process.env.RATE_LIMIT_HASH_SECRET = 'test-secret-two';
+      const second = hashIdentifier('contact', 'User@Example.com');
+      assert(first !== second, 'changing RATE_LIMIT_HASH_SECRET changes the HMAC digest');
+      assert(!first.includes('User@Example.com'), 'HMAC digest never contains the raw identifier');
+    } finally {
+      if (previousHmac === undefined) delete process.env.RATE_LIMIT_HMAC_SECRET;
+      else process.env.RATE_LIMIT_HMAC_SECRET = previousHmac;
+      if (previousAlias === undefined) delete process.env.RATE_LIMIT_HASH_SECRET;
+      else process.env.RATE_LIMIT_HASH_SECRET = previousAlias;
+      if (previousFirebaseKey === undefined) delete process.env.FIREBASE_PRIVATE_KEY;
+      else process.env.FIREBASE_PRIVATE_KEY = previousFirebaseKey;
+    }
   });
 
   await test('Shared rate limiter enforces burst, hourly limits, and window reset with hashed keys', () => {
