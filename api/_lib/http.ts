@@ -296,8 +296,11 @@ export function extractClientIp(req: ApiRequestLike): string {
  * stored inside rate-limit or deduplication keys.
  */
 export function hashIdentifier(scope: string, value: string): string {
+  // RATE_LIMIT_HASH_SECRET is retained as a compatibility alias for the
+  // existing Vercel environment configuration. Prefer the explicit HMAC name.
   const secret =
     process.env.RATE_LIMIT_HMAC_SECRET ||
+    process.env.RATE_LIMIT_HASH_SECRET ||
     process.env.FIREBASE_PRIVATE_KEY ||
     '';
   const normalized = `${scope}:${value.toLowerCase().trim()}`;
