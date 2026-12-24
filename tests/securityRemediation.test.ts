@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { DEFAULT_PUBLIC_MCQS, toPublicMcqQuestion } from '../src/data/knowledgeDefaults';
 import { DEFAULT_MCQS } from '../api/_lib/starterMcqs';
 import { validateDocumentFile } from '../src/utils/fileHelpers';
@@ -19,6 +20,10 @@ import {
 } from '../api/_lib/auditLog';
 import { isDecodedTokenOwner } from '../api/_lib/auth';
 import {
+  getAdminApp,
+  getServerFirebaseConfigStatus,
+} from '../api/_lib/firebaseAdmin';
+import {
   BodyParseError,
   extractClientIp,
   hashIdentifier,
@@ -34,6 +39,32 @@ import adminSecurityStatusHandler from '../api/admin/security-status';
 import adminSeedMcqsHandler from '../api/admin/seed-mcqs';
 import quizQuestionsHandler from '../api/quiz/questions';
 import quizGradeHandler from '../api/quiz/grade';
+
+const FIREBASE_CREDENTIAL_ENV_KEYS = [
+  'FIREBASE_SERVICE_ACCOUNT_JSON',
+  'FIREBASE_PROJECT_ID',
+  'FIREBASE_CLIENT_EMAIL',
+  'FIREBASE_PRIVATE_KEY',
+  'FIREBASE_DATABASE_ID',
+  'GOOGLE_APPLICATION_CREDENTIALS',
+  'FIREBASE_USE_ADC',
+];
+
+function withFirebaseCredentialEnv(values: Record<string, string>, run: () => void): void {
+  const previous = new Map(
+    FIREBASE_CREDENTIAL_ENV_KEYS.map((key) => [key, process.env[key]])
+  );
+  for (const key of FIREBASE_CREDENTIAL_ENV_KEYS) delete process.env[key];
+  Object.assign(process.env, values);
+  try {
+    run();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
 
 function assert(cond: unknown, msg: string): void {
   if (!cond) {
@@ -648,6 +679,130 @@ async function run(): Promise<void> {
       await c.fn({ method: c.method, headers: { origin: c.origin } }, mock.res);
       assert(mock.getStatus() === c.expected, `${c.name} returned ${mock.getStatus()} (expected ${c.expected})`);
     }
+  });
+
+  const generatedKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
+    .export({ format: 'pem', type: 'pkcs8' })
+    .toString();
+  const account = {
+    project_id: 'security-test-project',
+    client_email: 'firebase-adminsdk-test@example.iam.gserviceaccount.com',
+    private_key: generatedKey,
+  };
+
+  await test('Firebase Admin accepts escaped and actual PEM newlines', () => {
+    withFirebaseCredentialEnv(
+      {
+        FIREBASE_PROJECT_ID: 'security-test-project',
+        FIREBASE_CLIENT_EMAIL: account.client_email,
+        FIREBASE_PRIVATE_KEY: generatedKey.replace(/\n/g, '\\n'),
+      },
+      () => {
+        assert(
+          getServerFirebaseConfigStatus().credentialSource === 'service_account_env',
+          'escaped newline service-account key validates'
+        );
+      }
+    );
+    withFirebaseCredentialEnv(
+      {
+        FIREBASE_PROJECT_ID: 'security-test-project',
+        FIREBASE_CLIENT_EMAIL: account.client_email,
+        FIREBASE_PRIVATE_KEY: generatedKey,
+        FIREBASE_DATABASE_ID: 'secondary-db',
+      },
+      () => {
+        const status = getServerFirebaseConfigStatus();
+        assert(status.credentialSource === 'service_account_env', 'actual PEM newlines validate');
+        assert(status.databaseId === 'secondary-db', 'configured database ID is preserved');
+      }
+    );
+  });
+
+  await test('Firebase Admin validates service-account JSON in both newline formats', () => {
+    for (const privateKey of [
+      generatedKey,
+      generatedKey.replace(/\n/g, '\\n'),
+    ]) {
+      withFirebaseCredentialEnv(
+        { FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ ...account, private_key: privateKey }) },
+        () => {
+          const status = getServerFirebaseConfigStatus();
+          assert(status.configured, 'valid service-account JSON is accepted');
+          assert(status.credentialSource === 'service_account_json', 'JSON credential source is reported');
+          assert(status.projectIdPresent, 'project ID is detected');
+        }
+      );
+    }
+  });
+
+  await test('Firebase Admin fails closed for missing, malformed, or incomplete credentials', () => {
+    withFirebaseCredentialEnv({}, () => {
+      const status = getServerFirebaseConfigStatus();
+      assert(!status.configured && status.credentialSource === 'none', 'missing credentials are unconfigured');
+      assert(getAdminApp() === null, 'missing credentials do not initialize an app');
+    });
+    withFirebaseCredentialEnv(
+      {
+        FIREBASE_SERVICE_ACCOUNT_JSON: '{"private_key":"PRIVATE_KEY_SENTINEL"',
+        FIREBASE_PROJECT_ID: 'security-test-project',
+        FIREBASE_CLIENT_EMAIL: account.client_email,
+        FIREBASE_PRIVATE_KEY: generatedKey,
+      },
+      () => {
+        assert(
+          !getServerFirebaseConfigStatus().configured,
+          'malformed JSON does not fall back to separate credentials'
+        );
+      }
+    );
+    withFirebaseCredentialEnv(
+      {
+        FIREBASE_PROJECT_ID: 'security-test-project',
+        FIREBASE_CLIENT_EMAIL: account.client_email,
+        FIREBASE_PRIVATE_KEY: 'not-a-private-key',
+      },
+      () => {
+        assert(!getServerFirebaseConfigStatus().configured, 'invalid PEM is rejected');
+      }
+    );
+    withFirebaseCredentialEnv(
+      {
+        FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+          project_id: account.project_id,
+          private_key: generatedKey,
+        }),
+      },
+      () => {
+        assert(!getServerFirebaseConfigStatus().configured, 'missing client email is rejected');
+      }
+    );
+  });
+
+  await test('Firebase Admin configuration status never exposes service-account secrets', () => {
+    const secretMarker = 'PRIVATE_KEY_SENTINEL_DO_NOT_LEAK';
+    withFirebaseCredentialEnv(
+      {
+        FIREBASE_SERVICE_ACCOUNT_JSON: `{"private_key":"${secretMarker}"}`,
+      },
+      () => {
+        const statusText = JSON.stringify(getServerFirebaseConfigStatus());
+        assert(!statusText.includes(secretMarker), 'credential status omits secret material');
+        assert(getAdminApp() === null, 'invalid credentials do not initialize an app');
+      }
+    );
+  });
+
+  await test('Firebase Admin initialization reuses the same app instance', () => {
+    withFirebaseCredentialEnv(
+      { FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(account) },
+      () => {
+        const first = getAdminApp();
+        const second = getAdminApp();
+        assert(first !== null, 'valid credentials initialize Firebase Admin');
+        assert(first === second, 'subsequent calls reuse the initialized app');
+      }
+    );
   });
 
   console.log(`\nALL SECURITY REMEDIATION TESTS PASSED: ${passed}/${passed}`);

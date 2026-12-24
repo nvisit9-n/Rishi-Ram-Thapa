@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto';
 import {
   applicationDefault,
   cert,
@@ -21,39 +22,68 @@ export interface ServerFirebaseConfigStatus {
   rateLimitSecretConfigured: boolean;
 }
 
-function getNormalizedPrivateKey(): string {
-  const raw = process.env.FIREBASE_PRIVATE_KEY || '';
-  if (!raw) return '';
-  return raw.replace(/\\n/g, '\n').trim();
+type ValidServiceAccount = ServiceAccount & {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
+};
+
+type FirebaseCredentialConfig =
+  | { source: 'service_account_json'; projectId: string; account: ValidServiceAccount }
+  | { source: 'service_account_env'; projectId: string; account: ValidServiceAccount }
+  | { source: 'adc'; projectId: string }
+  | { source: 'none'; projectId: string }
+  | { source: 'invalid'; projectId: string };
+
+function normalizePrivateKey(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const privateKey = raw.replace(/\\+n/g, '\n').replace(/\r\n?/g, '\n').trim();
+  const pemMatch = privateKey.match(
+    /^-----BEGIN (PRIVATE KEY|RSA PRIVATE KEY)-----\n(?:[A-Za-z0-9+/=]+\n)+-----END \1-----$/
+  );
+  if (!pemMatch) return '';
+
+  try {
+    const parsedKey = createPrivateKey(privateKey);
+    if (
+      parsedKey.asymmetricKeyType !== 'rsa' ||
+      (parsedKey.asymmetricKeyDetails?.modulusLength ?? 0) < 2048
+    ) {
+      return '';
+    }
+    return privateKey;
+  } catch {
+    return '';
+  }
 }
 
-function parseServiceAccountJson(): ServiceAccount | null {
+function parseServiceAccountJson(): ValidServiceAccount | null | undefined {
   const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
-  if (!raw) return null;
+  if (!raw) return undefined;
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
     const projectId =
-      typeof parsed.project_id === 'string'
-        ? parsed.project_id
-        : typeof parsed.projectId === 'string'
-          ? parsed.projectId
+      typeof record.project_id === 'string'
+        ? record.project_id.trim()
+        : typeof record.projectId === 'string'
+          ? record.projectId.trim()
           : '';
     const clientEmail =
-      typeof parsed.client_email === 'string'
-        ? parsed.client_email
-        : typeof parsed.clientEmail === 'string'
-          ? parsed.clientEmail
+      typeof record.client_email === 'string'
+        ? record.client_email.trim()
+        : typeof record.clientEmail === 'string'
+          ? record.clientEmail.trim()
           : '';
     const privateKeyRaw =
-      typeof parsed.private_key === 'string'
-        ? parsed.private_key
-        : typeof parsed.privateKey === 'string'
-          ? parsed.privateKey
+      typeof record.private_key === 'string'
+        ? record.private_key
+        : typeof record.privateKey === 'string'
+          ? record.privateKey
           : '';
-    const privateKey = privateKeyRaw.replace(/\\n/g, '\n').trim();
-    if (!projectId || !clientEmail || !privateKey) {
-      return null;
-    }
+    const privateKey = normalizePrivateKey(privateKeyRaw);
+    if (!projectId || !isValidClientEmail(clientEmail) || !privateKey) return null;
     return {
       projectId,
       clientEmail,
@@ -62,6 +92,44 @@ function parseServiceAccountJson(): ServiceAccount | null {
   } catch {
     return null;
   }
+}
+
+function isValidClientEmail(value: string): boolean {
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function resolveFirebaseCredentials(): FirebaseCredentialConfig {
+  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
+  const jsonAccount = parseServiceAccountJson();
+  if (jsonAccount !== undefined) {
+    if (!jsonAccount) return { source: 'invalid', projectId };
+    return {
+      source: 'service_account_json',
+      account: jsonAccount,
+      projectId: projectId || jsonAccount.projectId,
+    };
+  }
+
+  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
+  const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || '';
+  if (clientEmail || rawPrivateKey) {
+    const privateKey = normalizePrivateKey(rawPrivateKey);
+    if (!projectId || !isValidClientEmail(clientEmail) || !privateKey) {
+      return { source: 'invalid', projectId };
+    }
+    return {
+      source: 'service_account_env',
+      projectId,
+      account: { projectId, clientEmail, privateKey },
+    };
+  }
+
+  const hasAdc = Boolean(
+    (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim() ||
+      (process.env.FIREBASE_USE_ADC || '').trim().toLowerCase() === 'true'
+  );
+  if (hasAdc && projectId) return { source: 'adc', projectId };
+  return { source: 'none', projectId };
 }
 
 export function getServerDatabaseId(): string {
@@ -74,28 +142,13 @@ export function getServerOwnerEmail(): string {
 }
 
 export function getServerFirebaseConfigStatus(): ServerFirebaseConfigStatus {
-  const jsonAccount = parseServiceAccountJson();
-  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
-  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
-  const privateKey = getNormalizedPrivateKey();
-  const hasAdc = Boolean(
-    (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim() ||
-      (process.env.FIREBASE_USE_ADC || '').trim().toLowerCase() === 'true'
-  );
-
-  let credentialSource: ServerFirebaseConfigStatus['credentialSource'] = 'none';
-  if (jsonAccount) {
-    credentialSource = 'service_account_json';
-  } else if (projectId && clientEmail && privateKey) {
-    credentialSource = 'service_account_env';
-  } else if (hasAdc && projectId) {
-    credentialSource = 'adc';
-  }
+  const credentials = resolveFirebaseCredentials();
 
   return {
-    configured: credentialSource !== 'none',
-    credentialSource,
-    projectIdPresent: Boolean(jsonAccount?.projectId || projectId),
+    configured: !['none', 'invalid'].includes(credentials.source),
+    credentialSource:
+      credentials.source === 'invalid' ? 'none' : credentials.source,
+    projectIdPresent: Boolean(credentials.projectId),
     databaseId: getServerDatabaseId(),
     ownerUidConfigured: Boolean((process.env.FIREBASE_OWNER_UID || '').trim()),
     ownerEmailConfigured: Boolean((process.env.ADMIN_OWNER_EMAIL || '').trim()),
@@ -117,43 +170,24 @@ export function getAdminApp(): App | null {
     return cachedApp;
   }
 
-  const jsonAccount = parseServiceAccountJson();
-  if (jsonAccount) {
+  const credentials = resolveFirebaseCredentials();
+  if (credentials.source === 'none' || credentials.source === 'invalid') return null;
+
+  try {
     cachedApp = initializeApp({
-      credential: cert(jsonAccount),
-      projectId: (process.env.FIREBASE_PROJECT_ID || '').trim() || jsonAccount.projectId,
+      credential:
+        credentials.source === 'adc'
+          ? applicationDefault()
+          : cert(credentials.account),
+      projectId: credentials.projectId,
     });
     return cachedApp;
+  } catch {
+    console.error(
+      'Firebase Admin initialization failed. Check the server credential configuration.'
+    );
+    return null;
   }
-
-  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
-  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
-  const privateKey = getNormalizedPrivateKey();
-  if (projectId && clientEmail && privateKey) {
-    cachedApp = initializeApp({
-      credential: cert({
-        projectId,
-        clientEmail,
-        privateKey,
-      }),
-      projectId,
-    });
-    return cachedApp;
-  }
-
-  const hasAdc = Boolean(
-    (process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim() ||
-      (process.env.FIREBASE_USE_ADC || '').trim().toLowerCase() === 'true'
-  );
-  if (hasAdc && projectId) {
-    cachedApp = initializeApp({
-      credential: applicationDefault(),
-      projectId,
-    });
-    return cachedApp;
-  }
-
-  return null;
 }
 
 export function getAdminFirestore(): Firestore | null {
