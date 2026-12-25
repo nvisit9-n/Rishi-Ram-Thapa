@@ -102,7 +102,12 @@ function resolveFirebaseCredentials(): FirebaseCredentialConfig {
   const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim();
   const jsonAccount = parseServiceAccountJson();
   if (jsonAccount !== undefined) {
-    if (!jsonAccount) return { source: 'invalid', projectId };
+    if (
+      !jsonAccount ||
+      (projectId && projectId !== jsonAccount.projectId)
+    ) {
+      return { source: 'invalid', projectId };
+    }
     return {
       source: 'service_account_json',
       account: jsonAccount,
@@ -194,7 +199,25 @@ export function getAdminFirestore(): Firestore | null {
   const app = getAdminApp();
   if (!app) return null;
   const dbId = getServerDatabaseId();
-  return dbId === '(default)' ? getFirestore(app) : getFirestore(app, dbId);
+  try {
+    return dbId === '(default)' ? getFirestore(app) : getFirestore(app, dbId);
+  } catch (error) {
+    const details =
+      error && typeof error === 'object'
+        ? (error as { name?: unknown; code?: unknown })
+        : {};
+    console.error(
+      JSON.stringify({
+        event: 'firebase_admin_firestore_init_failed',
+        errorName: typeof details.name === 'string' ? details.name.slice(0, 80) : 'Error',
+        errorCode:
+          typeof details.code === 'string' || typeof details.code === 'number'
+            ? String(details.code).slice(0, 40)
+            : undefined,
+      })
+    );
+    return null;
+  }
 }
 
 export function getAdminAuth(): Auth | null {

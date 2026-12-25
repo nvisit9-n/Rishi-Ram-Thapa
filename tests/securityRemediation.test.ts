@@ -736,6 +736,20 @@ async function run(): Promise<void> {
     }
   });
 
+  await test('Firebase Admin rejects conflicting configured and credential project IDs', () => {
+    withFirebaseCredentialEnv(
+      {
+        FIREBASE_PROJECT_ID: 'different-project',
+        FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(account),
+      },
+      () => {
+        const status = getServerFirebaseConfigStatus();
+        assert(!status.configured, 'mismatched project ID is rejected');
+        assert(status.credentialSource === 'none', 'invalid credential source is not exposed');
+      }
+    );
+  });
+
   await test('Firebase Admin fails closed for missing, malformed, or incomplete credentials', () => {
     withFirebaseCredentialEnv({}, () => {
       const status = getServerFirebaseConfigStatus();
