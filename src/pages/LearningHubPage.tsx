@@ -15,6 +15,7 @@ import {
   LoksewaNote,
   McqQuestion,
   NrbNote,
+  PublicMcqQuestion,
   StudyResource,
 } from '../data/knowledgeDefaults';
 import { InitiativeConfig, LearningTrack } from '../data/siteData';
@@ -28,7 +29,7 @@ interface LearningHubPageProps {
   nrbNotes: NrbNote[];
   articles: CmsArticle[];
   resources: StudyResource[];
-  mcqs: McqQuestion[];
+  mcqs: (PublicMcqQuestion | McqQuestion)[];
   isOwner: boolean;
   onManageLearning: () => void;
 }

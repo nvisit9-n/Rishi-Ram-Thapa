@@ -1,0 +1,41 @@
+name: Quality and Security Gates
+
+on:
+  pull_request:
+    branches: [main, new-branch]
+  push:
+    branches: [new-branch, security-hardening-audit]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Typecheck and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install locked dependencies
+        run: bun install
+      - name: Typecheck application and API
+        run: npm run lint
+      - name: Run security remediation regression tests
+        run: |
+          bunx tsx --test tests/securityRemediation.test.ts
+          bunx tsx --test src/utils/backupValidation.test.ts
+      - name: Audit locked dependencies for high and critical vulnerabilities
+        run: bun audit --audit-level=high
+      - name: Build production bundle
+        run: npm run build
+

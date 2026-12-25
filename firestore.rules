@@ -270,6 +270,15 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFourStringOptions(options) {
+      return options is list
+        && options.size() == 4
+        && options[0] is string && options[0].size() >= 1 && options[0].size() <= 300
+        && options[1] is string && options[1].size() >= 1 && options[1].size() <= 300
+        && options[2] is string && options[2].size() >= 1 && options[2].size() <= 300
+        && options[3] is string && options[3].size() >= 1 && options[3].size() <= 300;
+    }
+
     function isValidMcq(data, docId) {
       return data.keys().hasAll([
           'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
@@ -286,7 +295,47 @@ service cloud.firestore {
         && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 100
         && data.difficulty in ['basic', 'intermediate', 'exam_level']
         && data.question is string && data.question.size() >= 5 && data.question.size() <= 1000
-        && data.options is list && data.options.size() == 4 && data.options[0] is string
+        && isValidFourStringOptions(data.options)
+        && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3
+        && data.explanation is string && data.explanation.size() <= 2000
+        && data.referenceLabel is string && data.referenceLabel.size() <= 200
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMcqPublic(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
+          'referenceLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
+          'referenceLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidOwnerUidField(data)
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 100
+        && data.difficulty in ['basic', 'intermediate', 'exam_level']
+        && data.question is string && data.question.size() >= 5 && data.question.size() <= 1000
+        && isValidFourStringOptions(data.options)
+        && data.referenceLabel is string && data.referenceLabel.size() <= 200
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMcqAnswer(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'correctIndex', 'explanation', 'referenceLabel',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'correctIndex', 'explanation', 'referenceLabel',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidOwnerUidField(data)
         && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3
         && data.explanation is string && data.explanation.size() <= 2000
         && data.referenceLabel is string && data.referenceLabel.size() <= 200
@@ -505,10 +554,10 @@ service cloud.firestore {
       allow delete: if isOwner() && isValidId(resourceId);
     }
 
-    // 8. MCQ Question Bank Collection
+    // 8. MCQ Question Bank Collection (owner-only; answer keys never public)
     match /mcqs/{mcqId} {
-      allow get: if isValidId(mcqId) && (existing().status == 'published' || isOwner());
-      allow list: if resource.data.status == 'published' || isOwner();
+      allow get: if isOwner() && isValidId(mcqId);
+      allow list: if isOwner();
 
       allow create: if isOwner()
         && isValidId(mcqId)
@@ -531,16 +580,62 @@ service cloud.firestore {
       allow delete: if isOwner() && isValidId(mcqId);
     }
 
-    // 9. Contact Inquiries Collection (Public validated create, Owner-only PII read/manage)
+    // Public question projections contain no answer keys.
+    match /mcq_public/{mcqId} {
+      allow get: if isValidId(mcqId) && (existing().status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqPublic(incoming(), mcqId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqPublic(incoming(), mcqId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'topic', 'difficulty', 'question', 'options', 'referenceLabel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(mcqId);
+    }
+
+    // Answer keys are restricted to the owner and Admin SDK server paths.
+    match /mcq_answers/{mcqId} {
+      allow get: if isOwner() && isValidId(mcqId);
+      allow list: if isOwner();
+
+      allow create: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqAnswer(incoming(), mcqId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqAnswer(incoming(), mcqId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'correctIndex', 'explanation', 'referenceLabel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(mcqId);
+    }
+
+    // Contact inquiries are created only through the validated, rate-limited API.
     match /contact_messages/{messageId} {
       allow get: if isOwner() && isValidId(messageId);
       allow list: if isOwner();
 
-      allow create: if isValidId(messageId)
-        && isValidContactMessage(incoming(), messageId)
-        && incoming().isRead == false
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+      allow create: if false;
 
       allow update: if isOwner()
         && isValidId(messageId)
@@ -550,6 +645,20 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
 
       allow delete: if isOwner() && isValidId(messageId);
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow get: if isOwner() && isValidId(logId);
+      allow list: if isOwner();
+      allow create, update, delete: if false;
+    }
+
+    match /rate_limits/{limitId} {
+      allow read, write: if false;
+    }
+
+    match /contact_dedup/{dedupId} {
+      allow read, write: if false;
     }
   }
 }

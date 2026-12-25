@@ -6,7 +6,12 @@ rules_version = '2';
 //
 // Differences vs production firestore.rules:
 //   - Tightens /mcqs/{mcqId} reads (get & list) to owner-only (nvisit9@gmail.com)
-//     so unpublished/answer fields (correctIndex, explanation) are never exposed.
+//   - Adds split /mcq_public/{mcqId} (public read ONLY published, NO correctIndex/explanation)
+//   - Adds split /mcq_answers/{mcqId} (STRICT owner/server-only answer keys)
+//   - Enforces explicit MIME allowlist + dataUrl prefix match on /portfolio_media/{mediaId}
+//   - Enforces server-only writes on /contact_messages (via POST /api/contact with shared rate limit)
+//   - Adds append-only /admin_audit_logs (owner read-only, client write/update/delete denied)
+//   - Adds server-only /rate_limits and /contact_dedup (all client read/write denied)
 service cloud.firestore {
   match /databases/{database}/documents {
     // Global default-deny safety net
@@ -110,13 +115,37 @@ service cloud.firestore {
         && isValidSiteCollections(data);
     }
 
+    function isAllowedMediaMime(mime) {
+      return mime in [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'application/pdf',
+        'text/plain',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      ];
+    }
+
+    function hasMatchingDataUrlPrefix(mime, dataUrl) {
+      return (mime == 'image/png' && dataUrl.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$'))
+        || (mime == 'image/jpeg' && dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))
+        || (mime == 'image/webp' && dataUrl.matches('^data:image/webp;base64,[A-Za-z0-9+/=]+$'))
+        || (mime == 'application/pdf' && dataUrl.matches('^data:application/pdf;base64,[A-Za-z0-9+/=]+$'))
+        || (mime == 'text/plain' && dataUrl.matches('^data:text/plain;base64,[A-Za-z0-9+/=]+$'))
+        || (mime == 'application/msword' && dataUrl.matches('^data:application/msword;base64,[A-Za-z0-9+/=]+$'))
+        || (mime == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          && dataUrl.matches('^data:application/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document;base64,[A-Za-z0-9+/=]+$'));
+    }
+
     function isValidPortfolioMedia(data, docId) {
       return data.keys().hasAll(['mediaId', 'ownerUid', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['mediaId', 'ownerUid', 'mimeType', 'dataUrl', 'createdAt', 'updatedAt'])
         && data.mediaId is string && data.mediaId == docId && isValidId(data.mediaId)
         && isValidOwnerUidField(data)
-        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 100
+        && data.mimeType is string && isAllowedMediaMime(data.mimeType)
         && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 900000
+        && hasMatchingDataUrlPrefix(data.mimeType, data.dataUrl)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -277,6 +306,15 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFourStringOptions(opts) {
+      return opts is list
+        && opts.size() == 4
+        && opts[0] is string && opts[0].size() >= 1 && opts[0].size() <= 300
+        && opts[1] is string && opts[1].size() >= 1 && opts[1].size() <= 300
+        && opts[2] is string && opts[2].size() >= 1 && opts[2].size() <= 300
+        && opts[3] is string && opts[3].size() >= 1 && opts[3].size() <= 300;
+    }
+
     function isValidMcq(data, docId) {
       return data.keys().hasAll([
           'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
@@ -293,7 +331,47 @@ service cloud.firestore {
         && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 100
         && data.difficulty in ['basic', 'intermediate', 'exam_level']
         && data.question is string && data.question.size() >= 5 && data.question.size() <= 1000
-        && data.options is list && data.options.size() == 4 && data.options[0] is string
+        && isValidFourStringOptions(data.options)
+        && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3
+        && data.explanation is string && data.explanation.size() <= 2000
+        && data.referenceLabel is string && data.referenceLabel.size() <= 200
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMcqPublic(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
+          'referenceLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'topic', 'difficulty', 'question', 'options',
+          'referenceLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidOwnerUidField(data)
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 100
+        && data.difficulty in ['basic', 'intermediate', 'exam_level']
+        && data.question is string && data.question.size() >= 5 && data.question.size() <= 1000
+        && isValidFourStringOptions(data.options)
+        && data.referenceLabel is string && data.referenceLabel.size() <= 200
+        && data.status in ['draft', 'published']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMcqAnswer(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'correctIndex', 'explanation', 'referenceLabel',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'correctIndex', 'explanation', 'referenceLabel',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == docId && isValidId(data.id)
+        && isValidOwnerUidField(data)
         && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3
         && data.explanation is string && data.explanation.size() <= 2000
         && data.referenceLabel is string && data.referenceLabel.size() <= 200
@@ -538,16 +616,62 @@ service cloud.firestore {
       allow delete: if isOwner() && isValidId(mcqId);
     }
 
-    // 9. Contact Inquiries Collection (Public validated create, Owner-only PII read/manage)
+    // 8b. Public MCQ Projections (NO correctIndex or explanation permitted by schema)
+    match /mcq_public/{mcqId} {
+      allow get: if isValidId(mcqId) && (existing().status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqPublic(incoming(), mcqId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqPublic(incoming(), mcqId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'topic', 'difficulty', 'question', 'options', 'referenceLabel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(mcqId);
+    }
+
+    // 8c. Private MCQ Answer Keys (STRICT OWNER/SERVER-ONLY)
+    match /mcq_answers/{mcqId} {
+      allow get: if isOwner() && isValidId(mcqId);
+      allow list: if isOwner();
+
+      allow create: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqAnswer(incoming(), mcqId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner()
+        && isValidId(mcqId)
+        && isValidMcqAnswer(incoming(), mcqId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'correctIndex', 'explanation', 'referenceLabel', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner() && isValidId(mcqId);
+    }
+
+    // 9. Contact Inquiries Collection (Server-only create via POST /api/contact; Owner-only PII read/manage)
     match /contact_messages/{messageId} {
       allow get: if isOwner() && isValidId(messageId);
       allow list: if isOwner();
 
-      allow create: if isValidId(messageId)
-        && isValidContactMessage(incoming(), messageId)
-        && incoming().isRead == false
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+      allow create: if false;
 
       allow update: if isOwner()
         && isValidId(messageId)
@@ -557,6 +681,22 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
 
       allow delete: if isOwner() && isValidId(messageId);
+    }
+
+    // 10. Append-Only Server Admin Audit Logs (Owner read-only; all client writes denied)
+    match /admin_audit_logs/{logId} {
+      allow get: if isOwner() && isValidId(logId);
+      allow list: if isOwner();
+      allow create, update, delete: if false;
+    }
+
+    // 11. Server-Only Rate Limit & Contact Deduplication Stores (Zero client access)
+    match /rate_limits/{limitId} {
+      allow read, write: if false;
+    }
+
+    match /contact_dedup/{dedupId} {
+      allow read, write: if false;
     }
   }
 }

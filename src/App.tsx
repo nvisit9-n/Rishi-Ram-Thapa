@@ -15,14 +15,16 @@ import {
   ContactInquiry,
   DEFAULT_CMS_ARTICLES,
   DEFAULT_LOKSEWA_NOTES,
-  DEFAULT_MCQS,
   DEFAULT_NRB_NOTES,
+  DEFAULT_PUBLIC_MCQS,
   DEFAULT_STUDY_RESOURCES,
   LoksewaNote,
   McqQuestion,
   NrbNote,
+  PublicMcqQuestion,
   StudyResource,
   slugifyText,
+  toPublicMcqQuestion,
 } from './data/knowledgeDefaults';
 import {
   OperationType,
@@ -305,6 +307,7 @@ export default function App() {
   const [firestoreNrb, setFirestoreNrb] = useState<NrbNote[] | null>(null);
   const [firestoreResources, setFirestoreResources] = useState<StudyResource[] | null>(null);
   const [firestoreMcqs, setFirestoreMcqs] = useState<McqQuestion[] | null>(null);
+  const [firestorePublicMcqs, setFirestorePublicMcqs] = useState<PublicMcqQuestion[] | null>(null);
   const [contactMessages, setContactMessages] = useState<ContactInquiry[]>([]);
 
   const mediaCacheRef = useRef<Map<string, string> | null>(null);
@@ -541,7 +544,11 @@ export default function App() {
     const unsubLoksewa = subscribeLoksewaCollection(isOwner, setFirestoreLoksewa);
     const unsubNrb = subscribeNrbCollection(isOwner, setFirestoreNrb);
     const unsubResources = subscribeResourcesCollection(isOwner, mediaCache, setFirestoreResources);
-    const unsubMcqs = subscribeMcqsCollection(isOwner, setFirestoreMcqs);
+    const unsubMcqs = subscribeMcqsCollection(
+      isOwner,
+      setFirestoreMcqs,
+      setFirestorePublicMcqs
+    );
     const unsubMessages = subscribeContactMessages(isOwner, setContactMessages);
 
     return () => {
@@ -616,8 +623,15 @@ export default function App() {
   }, [firestoreResources]);
 
   const resolvedMcqs = useMemo<McqQuestion[]>(() => {
-    return firestoreMcqs && firestoreMcqs.length > 0 ? firestoreMcqs : DEFAULT_MCQS;
+    return firestoreMcqs && firestoreMcqs.length > 0 ? firestoreMcqs : [];
   }, [firestoreMcqs]);
+
+  const resolvedPublicMcqs = useMemo<PublicMcqQuestion[]>(() => {
+    if (firestorePublicMcqs && firestorePublicMcqs.length > 0) {
+      return firestorePublicMcqs.map((q) => toPublicMcqQuestion(q));
+    }
+    return DEFAULT_PUBLIC_MCQS;
+  }, [firestorePublicMcqs]);
 
   // Background idle preloader for visible project covers & article thumbnails
   useEffect(() => {
@@ -923,7 +937,7 @@ export default function App() {
                   nrbNotes={resolvedNrb}
                   articles={resolvedArticles}
                   resources={resolvedResources}
-                  mcqs={resolvedMcqs}
+                  mcqs={resolvedPublicMcqs}
                   isOwner={isOwner}
                   onManageLearning={() => navigate('/admin/dashboard?tab=loksewa')}
                 />
@@ -1019,7 +1033,7 @@ export default function App() {
               path="/quiz"
               element={
                 <QuizPage
-                  questions={resolvedMcqs}
+                  questions={resolvedPublicMcqs}
                   isOwner={isOwner}
                   onManageMcqs={() => navigate('/admin/dashboard?tab=mcqs')}
                 />

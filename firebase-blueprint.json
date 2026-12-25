@@ -246,6 +246,70 @@
         "id", "senderName", "senderEmail", "subject", "inquiryType",
         "message", "isRead", "createdAt", "updatedAt"
       ]
+    },
+    "McqPublicRecord": {
+      "title": "McqPublicRecord",
+      "description": "Public-safe MCQ question projection strictly excluding correctIndex and explanation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "difficulty": { "type": "string", "enum": ["basic", "intermediate", "exam_level"] },
+        "question": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "options": { "type": "array" },
+        "referenceLabel": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerUid", "topic", "difficulty", "question", "options",
+        "referenceLabel", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "McqAnswerRecord": {
+      "title": "McqAnswerRecord",
+      "description": "Private owner/server-only MCQ answer key and explanation document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "correctIndex": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 2000 },
+        "referenceLabel": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerUid", "correctIndex", "explanation", "referenceLabel",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "AdminAuditLogRecord": {
+      "title": "AdminAuditLogRecord",
+      "description": "Append-only server-written owner security audit event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "target": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PASS", "WARNING", "FAILED"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 180 },
+        "signInProvider": { "type": "string", "maxLength": 60 },
+        "hasSecondFactorClaim": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["server", "client_reported"] },
+        "correlationId": { "type": "string", "maxLength": 64 },
+        "metadata": { "type": "object" },
+        "createdAtIso": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "action", "target", "status", "actorUid", "actorEmail",
+        "source", "correlationId", "createdAtIso", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -279,11 +343,31 @@
     },
     "/mcqs/{mcqId}": {
       "schema": { "$ref": "#/entities/McqRecord" },
-      "description": "Interactive MCQ practice question bank."
+      "description": "Legacy/owner MCQ question bank (owner-only in staging rules)."
+    },
+    "/mcq_public/{mcqId}": {
+      "schema": { "$ref": "#/entities/McqPublicRecord" },
+      "description": "Public published MCQ questions strictly excluding answer keys and explanations."
+    },
+    "/mcq_answers/{mcqId}": {
+      "schema": { "$ref": "#/entities/McqAnswerRecord" },
+      "description": "Private owner/server-only MCQ answer keys and explanations."
     },
     "/contact_messages/{messageId}": {
       "schema": { "$ref": "#/entities/ContactMessageRecord" },
-      "description": "Contact form inquiries writable by visitors, readable/manageable solely by owner."
+      "description": "Contact form inquiries written via trusted server API (/api/contact) and readable solely by owner."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLogRecord" },
+      "description": "Append-only server-written security audit log readable solely by owner."
+    },
+    "/rate_limits/{limitId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only HMAC-hashed rate limit counters (no client access)."
+    },
+    "/contact_dedup/{dedupId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only contact duplicate suppression records (no client access)."
     }
   }
 }

@@ -1,10 +1,10 @@
 import {
   DEFAULT_CMS_ARTICLES,
   DEFAULT_LOKSEWA_NOTES,
-  DEFAULT_MCQS,
   DEFAULT_NRB_NOTES,
   DEFAULT_STUDY_RESOURCES,
 } from '../data/knowledgeDefaults';
+import { DEFAULT_MCQS } from '../../api/_lib/starterMcqs';
 import { DEFAULT_SITE_DATA, PortfolioSiteData } from '../data/siteData';
 import {
   OperationType,

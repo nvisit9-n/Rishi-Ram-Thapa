@@ -83,13 +83,25 @@ export interface AdminAuditEntry {
 
 const ADMIN_AUDIT_STORAGE_KEY = 'rishi_admin_session_audit_v1';
 
+function createClientEventId(prefix: string): string {
+  const rand =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Date.now().toString(36);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
+/**
+ * Browser-local convenience activity log ONLY (non-authoritative).
+ * Authoritative security audit entries are written via POST /api/admin/audit.
+ */
 export function appendAdminAuditEntry(
   action: string,
   target: string,
   status: AdminAuditEntry['status'] = 'PASS'
 ): AdminAuditEntry[] {
   const entry: AdminAuditEntry = {
-    id: `aud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    id: createClientEventId('aud'),
     action: sanitizePlainText(action, 80),
     target: sanitizePlainText(target, 120),
     status,

@@ -144,6 +144,20 @@ export async function validateDocumentFile(
     };
   }
 
+  const expectedMimeByExt: Record<string, string> = {
+    pdf: 'application/pdf',
+    txt: 'text/plain',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  };
+  if (file.type && expectedMimeByExt[ext] && file.type !== expectedMimeByExt[ext]) {
+    return {
+      valid: false,
+      sanitizedName,
+      error: 'Declared file MIME type does not match its extension.',
+    };
+  }
+
   if (file.size <= 0 || file.size > maxBytes) {
     return {
       valid: false,
@@ -152,8 +166,8 @@ export async function validateDocumentFile(
     };
   }
 
-  const header = await readMagicBytes(file, 16);
   if (ext === 'pdf') {
+    const header = await readMagicBytes(file, 16);
     if (!matchesAscii(header, '%PDF-', 0)) {
       return {
         valid: false,
@@ -162,15 +176,141 @@ export async function validateDocumentFile(
       };
     }
   } else if (ext === 'docx') {
-    if (!matchesBytes(header, [0x50, 0x4b, 0x03, 0x04])) {
+    const fullBytes = new Uint8Array(await file.arrayBuffer());
+    const hasZipMagic = matchesBytes(fullBytes, [0x50, 0x4b, 0x03, 0x04]);
+    let validOoxml = false;
+    if (hasZipMagic && fullBytes.length >= 64) {
+      const minSearch = Math.max(0, fullBytes.length - 65558);
+      let eocdOffset = -1;
+      for (let i = fullBytes.length - 22; i >= minSearch; i--) {
+        if (
+          fullBytes[i] === 0x50 &&
+          fullBytes[i + 1] === 0x4b &&
+          fullBytes[i + 2] === 0x05 &&
+          fullBytes[i + 3] === 0x06
+        ) {
+          eocdOffset = i;
+          break;
+        }
+      }
+      if (eocdOffset !== -1) {
+        const cdSize =
+          (fullBytes[eocdOffset + 12] |
+            (fullBytes[eocdOffset + 13] << 8) |
+            (fullBytes[eocdOffset + 14] << 16) |
+            (fullBytes[eocdOffset + 15] << 24)) >>>
+          0;
+        const cdOffset =
+          (fullBytes[eocdOffset + 16] |
+            (fullBytes[eocdOffset + 17] << 8) |
+            (fullBytes[eocdOffset + 18] << 16) |
+            (fullBytes[eocdOffset + 19] << 24)) >>>
+          0;
+        if (cdSize > 0 && cdOffset + cdSize <= eocdOffset) {
+          const entries = new Set<string>();
+          let pos = cdOffset;
+          const cdEnd = cdOffset + cdSize;
+          let guard = 0;
+          let structurallyOk = true;
+          let totalUncompressedBytes = 0;
+          const MAX_DOCX_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
+          const MAX_COMPRESSION_RATIO = 100;
+          while (pos + 46 <= cdEnd && guard < 2000) {
+            guard++;
+            if (
+              fullBytes[pos] !== 0x50 ||
+              fullBytes[pos + 1] !== 0x4b ||
+              fullBytes[pos + 2] !== 0x01 ||
+              fullBytes[pos + 3] !== 0x02
+            ) {
+              structurallyOk = false;
+              break;
+            }
+            const flags = fullBytes[pos + 8] | (fullBytes[pos + 9] << 8);
+            if ((flags & 0x0001) !== 0) {
+              // Reject encrypted ZIP entries
+              structurallyOk = false;
+              break;
+            }
+            const compressedSize =
+              (fullBytes[pos + 20] |
+                (fullBytes[pos + 21] << 8) |
+                (fullBytes[pos + 22] << 16) |
+                (fullBytes[pos + 23] << 24)) >>>
+              0;
+            const uncompressedSize =
+              (fullBytes[pos + 24] |
+                (fullBytes[pos + 25] << 8) |
+                (fullBytes[pos + 26] << 16) |
+                (fullBytes[pos + 27] << 24)) >>>
+              0;
+            totalUncompressedBytes += uncompressedSize;
+            if (
+              totalUncompressedBytes > MAX_DOCX_UNCOMPRESSED_BYTES ||
+              (compressedSize > 0 && uncompressedSize / compressedSize > MAX_COMPRESSION_RATIO) ||
+              (compressedSize === 0 && uncompressedSize > 65536)
+            ) {
+              structurallyOk = false;
+              break;
+            }
+            const nameLen = fullBytes[pos + 28] | (fullBytes[pos + 29] << 8);
+            const extraLen = fullBytes[pos + 30] | (fullBytes[pos + 31] << 8);
+            const commentLen = fullBytes[pos + 32] | (fullBytes[pos + 33] << 8);
+            const nextPos = pos + 46 + nameLen + extraLen + commentLen;
+            if (nextPos > cdEnd || nameLen === 0 || nameLen > 512) {
+              structurallyOk = false;
+              break;
+            }
+            let entryName = '';
+            for (let i = 0; i < nameLen; i++) {
+              entryName += String.fromCharCode(fullBytes[pos + 46 + i]);
+            }
+            if (
+              entryName.includes('..') ||
+              entryName.startsWith('/') ||
+              entryName.includes('\\') ||
+              entryName.includes('\0')
+            ) {
+              structurallyOk = false;
+              break;
+            }
+            entries.add(entryName.toLowerCase());
+            pos = nextPos;
+          }
+          validOoxml =
+            structurallyOk &&
+            pos === cdEnd &&
+            entries.has('[content_types].xml') &&
+            entries.has('word/document.xml');
+        }
+      }
+    }
+    if (!validOoxml) {
       return {
         valid: false,
         sanitizedName,
-        error: 'Invalid DOCX archive signature.',
+        error: 'Invalid DOCX document archive. Required Word OOXML structure is missing.',
       };
     }
   } else if (ext === 'doc') {
-    if (!matchesBytes(header, [0xd0, 0xcf, 0x11, 0xe0])) {
+    const fullBytes = new Uint8Array(await file.arrayBuffer());
+    const ole2Magic = matchesBytes(fullBytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    const wordDocUtf16 = [
+      0x57, 0x00, 0x6f, 0x00, 0x72, 0x00, 0x64, 0x00,
+      0x44, 0x00, 0x6f, 0x00, 0x63, 0x00, 0x75, 0x00,
+      0x6d, 0x00, 0x65, 0x00, 0x6e, 0x00, 0x74, 0x00,
+    ];
+    let hasWordStream = false;
+    if (ole2Magic && fullBytes.length >= 512) {
+      outer: for (let i = 0; i <= fullBytes.length - wordDocUtf16.length; i++) {
+        for (let j = 0; j < wordDocUtf16.length; j++) {
+          if (fullBytes[i + j] !== wordDocUtf16[j]) continue outer;
+        }
+        hasWordStream = true;
+        break;
+      }
+    }
+    if (!hasWordStream) {
       return {
         valid: false,
         sanitizedName,
@@ -178,8 +318,32 @@ export async function validateDocumentFile(
       };
     }
   } else if (ext === 'txt') {
-    const sample = await file.slice(0, 4096).text();
-    if (/<\s*(script|svg|iframe|object|embed)\b/i.test(sample)) {
+    const fullBytes = new Uint8Array(await file.arrayBuffer());
+    for (let i = 0; i < fullBytes.length; i++) {
+      const b = fullBytes[i];
+      if (b === 0x7f || (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d)) {
+        return {
+          valid: false,
+          sanitizedName,
+          error: 'Plain text upload contains prohibited control characters.',
+        };
+      }
+    }
+    let decodedText = '';
+    try {
+      decodedText = new TextDecoder('utf-8', { fatal: true }).decode(fullBytes);
+    } catch {
+      return {
+        valid: false,
+        sanitizedName,
+        error: 'Plain text upload must be valid UTF-8 text.',
+      };
+    }
+    if (
+      /(?:<\s*(?:!doctype\s+html|html|head|body|script|svg|iframe|object|embed)\b|\bon[a-z]{2,}\s*=)/i.test(
+        decodedText
+      )
+    ) {
       return {
         valid: false,
         sanitizedName,

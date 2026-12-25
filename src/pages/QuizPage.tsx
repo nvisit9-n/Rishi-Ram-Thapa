@@ -11,12 +11,13 @@ import {
   RotateCcw,
   XCircle,
 } from 'lucide-react';
-import { McqDifficulty, McqQuestion } from '../data/knowledgeDefaults';
+import { McqDifficulty, McqQuestion, PublicMcqQuestion, toPublicMcqQuestion } from '../data/knowledgeDefaults';
+import { ServerQuizGradeItem, gradeQuizAnswersOnServer } from '../services/apiClient';
 import { usePageSeo } from '../utils/seo';
 import { PageBreadcrumbs } from '../components/PageBreadcrumbs';
 
 interface QuizPageProps {
-  questions: McqQuestion[];
+  questions: (PublicMcqQuestion | McqQuestion)[];
   isOwner: boolean;
   onManageMcqs: () => void;
 }
@@ -44,7 +45,10 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
   });
 
   const publishedPool = useMemo(
-    () => questions.filter((q) => isOwner || q.status === 'published'),
+    () =>
+      questions
+        .filter((q) => isOwner || q.status === 'published')
+        .map((q) => toPublicMcqQuestion(q)),
     [questions, isOwner]
   );
 
@@ -65,10 +69,12 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
   const [selectedDifficulty, setSelectedDifficulty] = useState<'all' | McqDifficulty>('all');
   const [questionLimit, setQuestionLimit] = useState<number>(10);
   const [phase, setPhase] = useState<QuizPhase>('setup');
-  const [sessionQuestions, setSessionQuestions] = useState<McqQuestion[]>([]);
+  const [sessionQuestions, setSessionQuestions] = useState<PublicMcqQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [validatedIds, setValidatedIds] = useState<Record<string, boolean>>({});
+  const [gradedResults, setGradedResults] = useState<Record<string, ServerQuizGradeItem>>({});
+  const [checkingAnswer, setCheckingAnswer] = useState(false);
+  const [gradeError, setGradeError] = useState<string | null>(null);
 
   const candidatePool = useMemo(() => {
     return publishedPool.filter((q) => {
@@ -87,7 +93,8 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
     setSessionQuestions(chosen);
     setCurrentIndex(0);
     setAnswers({});
-    setValidatedIds({});
+    setGradedResults({});
+    setGradeError(null);
     setPhase('active');
   };
 
@@ -99,24 +106,46 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
 
   const currentQuestion = sessionQuestions[currentIndex] || null;
   const selectedOption = currentQuestion ? answers[currentQuestion.id] : undefined;
-  const isCurrentValidated = Boolean(currentQuestion && validatedIds[currentQuestion.id]);
+  const currentGraded = currentQuestion ? gradedResults[currentQuestion.id] : undefined;
+  const isCurrentValidated = Boolean(currentGraded);
 
   const handleSelectOption = (optionIndex: number) => {
-    if (!currentQuestion || isCurrentValidated) return;
+    if (!currentQuestion || isCurrentValidated || checkingAnswer) return;
+    setGradeError(null);
     setAnswers((prev) => ({ ...prev, [currentQuestion.id]: optionIndex }));
   };
 
-  const handleValidateCurrent = () => {
-    if (!currentQuestion || selectedOption === undefined) return;
-    setValidatedIds((prev) => ({ ...prev, [currentQuestion.id]: true }));
+  const handleValidateCurrent = async () => {
+    if (!currentQuestion || selectedOption === undefined || checkingAnswer) return;
+    setGradeError(null);
+    setCheckingAnswer(true);
+    try {
+      const res = await gradeQuizAnswersOnServer([
+        { questionId: currentQuestion.id, selectedIndex: selectedOption },
+      ]);
+      if (!res.ok) {
+        setGradeError(res.error);
+        return;
+      }
+      const item = res.results[0];
+      if (!item) {
+        setGradeError('Unable to verify your answer right now. Please try again.');
+        return;
+      }
+      setGradedResults((prev) => ({ ...prev, [currentQuestion.id]: item }));
+    } finally {
+      setCheckingAnswer(false);
+    }
   };
 
   const handlePrevQuestion = () => {
     if (currentIndex <= 0) return;
+    setGradeError(null);
     setCurrentIndex((prev) => prev - 1);
   };
 
   const handleNextQuestion = () => {
+    setGradeError(null);
     if (currentIndex + 1 >= sessionQuestions.length) {
       setPhase('summary');
     } else {
@@ -125,15 +154,15 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
   };
 
   const validatedCount = useMemo(
-    () => sessionQuestions.filter((q) => validatedIds[q.id]).length,
-    [sessionQuestions, validatedIds]
+    () => sessionQuestions.filter((q) => Boolean(gradedResults[q.id])).length,
+    [sessionQuestions, gradedResults]
   );
 
   const scoreCount = useMemo(() => {
     return sessionQuestions.reduce((acc, q) => {
-      return acc + (answers[q.id] === q.correctIndex ? 1 : 0);
+      return acc + (gradedResults[q.id]?.correct ? 1 : 0);
     }, 0);
-  }, [sessionQuestions, answers]);
+  }, [sessionQuestions, gradedResults]);
 
   const accuracyPct =
     sessionQuestions.length > 0
@@ -374,7 +403,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
             <div className="space-y-3" role="radiogroup" aria-label="Answer options">
               {currentQuestion.options.map((optText, idx) => {
                 const isSelected = selectedOption === idx;
-                const isCorrect = idx === currentQuestion.correctIndex;
+                const isCorrect = Boolean(currentGraded && idx === currentGraded.correctIndex);
                 const letter = String.fromCharCode(65 + idx);
 
                 let styleClasses =
@@ -431,19 +460,28 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
               })}
             </div>
 
-            {/* Instant Explanation Box */}
-            {isCurrentValidated && (
+            {gradeError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-md bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-200"
+              >
+                {gradeError}
+              </div>
+            )}
+
+            {/* Server-Verified Explanation Box */}
+            {isCurrentValidated && currentGraded && (
               <div className="p-4 sm:p-5 rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] border border-[#E8EDF4] dark:border-slate-800 space-y-2">
                 <div className="text-xs font-mono font-semibold text-[var(--brand-accent)] dark:text-blue-400">
-                  Explanation &amp; Reference
+                  Server-Verified Explanation &amp; Reference
                 </div>
                 <p className="text-sm text-[#252B36] dark:text-slate-200 leading-[1.7] break-words">
-                  {currentQuestion.explanation ||
+                  {currentGraded.explanation ||
                     'Verify this answer against the official syllabus and statutory reference.'}
                 </p>
-                {currentQuestion.referenceLabel && (
+                {(currentGraded.referenceLabel || currentQuestion.referenceLabel) && (
                   <div className="text-xs text-[#64748B] dark:text-slate-400">
-                    Reference: {currentQuestion.referenceLabel}
+                    Reference: {currentGraded.referenceLabel || currentQuestion.referenceLabel}
                   </div>
                 )}
               </div>
@@ -464,11 +502,11 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
               {!isCurrentValidated ? (
                 <button
                   type="button"
-                  disabled={selectedOption === undefined}
-                  onClick={handleValidateCurrent}
+                  disabled={selectedOption === undefined || checkingAnswer}
+                  onClick={() => void handleValidateCurrent()}
                   className="inline-flex items-center gap-2 px-6 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 disabled:opacity-40 rounded-md transition-opacity"
                 >
-                  <span>Check Answer</span>
+                  <span>{checkingAnswer ? 'Checking...' : 'Check Answer'}</span>
                 </button>
               ) : (
                 <button
@@ -527,7 +565,8 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
             <div className="space-y-4">
               {sessionQuestions.map((q, idx) => {
                 const chosen = answers[q.id];
-                const isRight = chosen === q.correctIndex;
+                const graded = gradedResults[q.id];
+                const isRight = Boolean(graded?.correct);
                 return (
                   <div
                     key={q.id}
@@ -540,21 +579,27 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 font-bold ${
-                          isRight
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-rose-600 dark:text-rose-400'
+                          graded
+                            ? isRight
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
-                        {isRight ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Correct</span>
-                          </>
+                        {graded ? (
+                          isRight ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Correct</span>
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Incorrect</span>
+                            </>
+                          )
                         ) : (
-                          <>
-                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Incorrect</span>
-                          </>
+                          <span>Not Checked</span>
                         )}
                       </span>
                     </div>
@@ -570,17 +615,19 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
                           {chosen !== undefined ? q.options[chosen] : 'Not answered'}
                         </strong>
                       </div>
-                      <div>
-                        Correct answer:{' '}
-                        <strong className="text-emerald-700 dark:text-emerald-300">
-                          {q.options[q.correctIndex]}
-                        </strong>
-                      </div>
+                      {graded && (
+                        <div>
+                          Correct answer:{' '}
+                          <strong className="text-emerald-700 dark:text-emerald-300">
+                            {q.options[graded.correctIndex]}
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
-                    {q.explanation && (
+                    {graded?.explanation && (
                       <p className="text-xs sm:text-sm text-[#64748B] dark:text-slate-400 pt-2.5 border-t border-[#E8EDF4] dark:border-slate-800 leading-relaxed">
-                        {q.explanation}
+                        {graded.explanation}
                       </p>
                     )}
                   </div>
