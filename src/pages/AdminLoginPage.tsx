@@ -8,8 +8,10 @@ import {
   signInWithPopup,
   signOut,
   TotpMultiFactorGenerator,
+  multiFactor,
   type MultiFactorError,
   type MultiFactorResolver,
+  type TotpSecret,
   type User,
 } from 'firebase/auth';
 import { Lock, ShieldCheck } from 'lucide-react';
@@ -76,6 +78,9 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
   const [verificationCode, setVerificationCode] = useState('');
   const [phoneVerificationId, setPhoneVerificationId] = useState<string | null>(null);
   const [mfaBusy, setMfaBusy] = useState(false);
+  const [enrollmentUser, setEnrollmentUser] = useState<User | null>(null);
+  const [totpSecret, setTotpSecret] = useState<TotpSecret | null>(null);
+  const [enrollmentCode, setEnrollmentCode] = useState('');
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
   useEffect(() => {
@@ -105,7 +110,12 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
     }
 
     const posture = getFirebaseSecurityPosture(user);
-    const authStatus = posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING';
+    if (posture.mfaEnrolledCount === 0) {
+      await signOut(auth);
+      setError('Admin access requires an enrolled authenticator or phone second factor.');
+      return;
+    }
+    const authStatus = 'PASS';
     const authDetail =
       posture.mfaEnrolledCount > 0 ? 'Google Auth + Firebase MFA' : 'Google Verified Account';
     appendAdminAuditEntry('Admin Sign-In Verified', authDetail, authStatus);
@@ -120,7 +130,16 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
     setLoading(true);
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      await finishOwnerSignIn(result.user);
+      if (multiFactor(result.user).enrolledFactors.length === 0) {
+        const session = await multiFactor(result.user).getSession();
+        const secret = await TotpMultiFactorGenerator.generateSecret(session);
+        setEnrollmentUser(result.user);
+        setTotpSecret(secret);
+        setEnrollmentCode('');
+        setError(null);
+      } else {
+        await finishOwnerSignIn(result.user);
+      }
     } catch (err) {
       if (getAuthErrorCode(err) === 'auth/multi-factor-auth-required') {
         try {
@@ -138,6 +157,28 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleEnrollTotp = async () => {
+    if (!enrollmentUser || !totpSecret || enrollmentCode.trim().length !== 6) return;
+    setError(null);
+    setMfaBusy(true);
+    try {
+      const assertion = TotpMultiFactorGenerator.assertionForEnrollment(
+        totpSecret,
+        enrollmentCode.trim()
+      );
+      await multiFactor(enrollmentUser).enroll(assertion, 'Authenticator app');
+      await enrollmentUser.getIdToken(true);
+      setEnrollmentUser(null);
+      setTotpSecret(null);
+      setEnrollmentCode('');
+      await finishOwnerSignIn(enrollmentUser);
+    } catch (err) {
+      setError(mapSafeAuthError(err));
+    } finally {
+      setMfaBusy(false);
     }
   };
 
@@ -227,6 +268,53 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
           <ShieldCheck className="w-4 h-4 text-[var(--brand-accent)] shrink-0" aria-hidden="true" />
           <span>Restricted to verified site administrator Google authentication with a supported second factor.</span>
         </div>
+
+        {enrollmentUser && totpSecret && (
+          <div className="space-y-4 rounded-md border border-slate-200 dark:border-slate-700 p-4">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+                Set up an authenticator app
+              </h2>
+              <p className="mt-1 text-xs text-[#687386] dark:text-slate-300">
+                Add a new account in Google Authenticator, Microsoft Authenticator, or another TOTP app. Choose manual setup and enter this key.
+              </p>
+            </div>
+            <div className="rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-[#687386] dark:text-slate-400">
+                Setup key — keep this private
+              </div>
+              <code className="mt-2 block break-all select-all text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+                {totpSecret.secretKey}
+              </code>
+              <button
+                type="button"
+                onClick={() => void navigator.clipboard?.writeText(totpSecret.secretKey)}
+                className="mt-2 text-xs font-semibold text-[var(--brand-accent)]"
+              >
+                Copy setup key
+              </button>
+            </div>
+            <label className="block text-xs font-semibold text-[#687386] dark:text-slate-300">
+              Six-digit code from your authenticator app
+              <input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={enrollmentCode}
+                onChange={(event) => setEnrollmentCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                className="mt-1.5 w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#071021] px-3 py-2.5 text-sm text-slate-900 dark:text-white"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={mfaBusy || enrollmentCode.trim().length !== 6}
+              onClick={() => void handleEnrollTotp()}
+              className="w-full rounded-md px-4 py-2.5 text-sm font-semibold text-white bg-[var(--brand-accent)] disabled:opacity-60"
+            >
+              {mfaBusy ? 'Enrolling authenticator…' : 'Enable MFA and continue'}
+            </button>
+          </div>
+        )}
 
         {resolver && (
           <div className="space-y-4 rounded-md border border-slate-200 dark:border-slate-700 p-4">
@@ -319,7 +407,7 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
           </div>
         )}
 
-        {!resolver && (
+        {!resolver && !enrollmentUser && (
           <button
             type="button"
             disabled={loading}
