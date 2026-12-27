@@ -42,7 +42,8 @@ service cloud.firestore {
     function isOwner() {
       return isSignedIn()
         && request.auth.token.email == 'nvisit9@gmail.com'
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_second_factor in ['phone', 'totp'];
     }
 
     function isValidOwnerUidField(data) {
