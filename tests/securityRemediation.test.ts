@@ -723,7 +723,7 @@ async function run(): Promise<void> {
       { name: 'questions unconfigured', fn: quizQuestionsHandler, method: 'GET', origin: 'https://www.rishiramthapa.com.np', expected: 503 },
       { name: 'grade bad origin', fn: quizGradeHandler, method: 'POST', origin: 'https://evil.example.com', expected: 403 },
       { name: 'grade GET', fn: quizGradeHandler, method: 'GET', origin: 'https://www.rishiramthapa.com.np', expected: 405 },
-      { name: 'grade unconfigured', fn: quizGradeHandler, method: 'POST', origin: 'https://www.rishiramthapa.com.np', expected: 503 },
+      { name: 'grade requires authentication before config lookup', fn: quizGradeHandler, method: 'POST', origin: 'https://www.rishiramthapa.com.np', expected: 401 },
     ];
     for (const c of cases) {
       const mock = createMockRes();
