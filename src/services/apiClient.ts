@@ -136,7 +136,11 @@ export async function gradeQuizAnswersOnServer(
   try {
     const res = await fetch('/api/quiz/grade', {
       method: 'POST',
-      headers: await buildApiHeaders({ hasJsonBody: true, includeAppCheck: true }),
+      headers: await buildApiHeaders({
+        hasJsonBody: true,
+        includeAuth: true,
+        includeAppCheck: true,
+      }),
       body: JSON.stringify({ answers }),
     });
     const data = await safeParseJson(res);
