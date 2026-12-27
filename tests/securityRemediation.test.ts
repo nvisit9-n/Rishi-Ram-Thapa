@@ -18,7 +18,11 @@ import {
   sanitizeAuditMetadata,
   validateClientAuditPayload,
 } from '../api/_lib/auditLog';
-import { isDecodedTokenOwner } from '../api/_lib/auth';
+import {
+  getSupportedSecondFactorClaim,
+  isDecodedTokenNonAnonymous,
+  isDecodedTokenOwner,
+} from '../api/_lib/auth';
 import {
   getAdminApp,
   getServerFirebaseConfigStatus,
@@ -454,6 +458,38 @@ async function run(): Promise<void> {
     );
   });
 
+  await test('Admin MFA accepts only verified phone or TOTP second-factor claims', () => {
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'phone' }) === 'phone', 'phone MFA accepted');
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'totp' }) === 'totp', 'TOTP MFA accepted');
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'password' }) === null, 'primary factor is not MFA');
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'sms' }) === null, 'unsupported factor rejected');
+    assert(getSupportedSecondFactorClaim({}) === null, 'missing MFA claim rejected');
+    assert(getSupportedSecondFactorClaim(null) === null, 'missing Firebase claim object rejected');
+  });
+
+  await test('Quiz identity accepts authenticated providers and rejects anonymous or malformed tokens', () => {
+    assert(
+      isDecodedTokenNonAnonymous({ uid: 'student-1', firebase: { sign_in_provider: 'password' } }),
+      'password account accepted'
+    );
+    assert(
+      isDecodedTokenNonAnonymous({ uid: 'student-2', firebase: { sign_in_provider: 'google.com' } }),
+      'federated account accepted'
+    );
+    assert(
+      !isDecodedTokenNonAnonymous({ uid: 'anonymous-1', firebase: { sign_in_provider: 'anonymous' } }),
+      'anonymous account rejected'
+    );
+    assert(
+      !isDecodedTokenNonAnonymous({ uid: 'missing-provider', firebase: {} }),
+      'missing sign-in provider rejected'
+    );
+    assert(
+      !isDecodedTokenNonAnonymous({ uid: '', firebase: { sign_in_provider: 'password' } }),
+      'missing UID rejected'
+    );
+  });
+
   await test('HTTP CORS allowlist and safe JSON parser reject untrusted origins and prototype pollution', () => {
     assert(isOriginAllowed('https://www.rishiramthapa.com.np'), 'production origin allowed');
     assert(isOriginAllowed('https://rishi-ram-thapa-abc123.vercel.app'), 'scoped vercel preview allowed');
@@ -663,6 +699,21 @@ async function run(): Promise<void> {
       }) === '127.0.0.1',
       'rejects malformed IP header and falls back safely'
     );
+  });
+
+  await test('Quiz grading rejects missing authentication before accessing answer storage', async () => {
+    const mock = createMockRes();
+    await quizGradeHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.rishiramthapa.com.np' },
+        body: { answers: [{ questionId: 'sample-question', selectedIndex: 0 }] },
+      },
+      mock.res
+    );
+    assert(mock.getStatus() === 401, 'missing bearer token rejected with 401');
+    assert(mock.getBody().ok === false, 'unauthenticated response never contains grading results');
+    assert(!Array.isArray(mock.getBody().results), 'answer key results are not returned to anonymous callers');
   });
 
   await test('Quiz API endpoints enforce CORS, HTTP methods, and fail-closed 503', async () => {
