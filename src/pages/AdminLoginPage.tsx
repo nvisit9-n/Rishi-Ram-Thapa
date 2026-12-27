@@ -179,7 +179,7 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
       let assertion;
       if (isTotpFactor) {
         assertion = TotpMultiFactorGenerator.assertionForSignIn(
-          resolver.session,
+          selectedHint.uid,
           verificationCode.trim()
         );
       } else if (isPhoneFactor && phoneVerificationId) {
