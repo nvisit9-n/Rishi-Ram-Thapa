@@ -1,6 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { signInWithPopup, signOut } from 'firebase/auth';
+import {
+  getMultiFactorResolver,
+  PhoneAuthProvider,
+  PhoneMultiFactorGenerator,
+  RecaptchaVerifier,
+  signInWithPopup,
+  signOut,
+  TotpMultiFactorGenerator,
+  type MultiFactorError,
+  type MultiFactorResolver,
+  type User,
+} from 'firebase/auth';
 import { Lock, ShieldCheck } from 'lucide-react';
 import {
   auth,
@@ -12,11 +23,14 @@ import { usePageSeo } from '../utils/seo';
 import { appendAdminAuditEntry } from '../utils/securityGuards';
 import { postServerAuditEvent } from '../services/apiClient';
 
+function getAuthErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code || '').toLowerCase()
+    : '';
+}
+
 function mapSafeAuthError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code || '').toLowerCase()
-      : '';
+  const code = getAuthErrorCode(err);
   if (code === 'auth/popup-closed-by-user') {
     return 'Sign-in popup was closed before completing verification.';
   }
@@ -26,13 +40,19 @@ function mapSafeAuthError(err: unknown): string {
   if (code === 'auth/network-request-failed') {
     return 'Network error during sign-in. Please check your connection and try again.';
   }
-  if (code === 'auth/too-many-requests') {
-    return 'Too many sign-in attempts. Please wait a few minutes and try again.';
+  if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
+    return 'Too many verification attempts. Please wait a few minutes and try again.';
   }
   if (code === 'auth/unauthorized-domain') {
     return 'This domain is not authorized for sign-in.';
   }
-  return 'Unable to complete Google sign-in. Please verify popup permissions and try again.';
+  if (code === 'auth/invalid-verification-code' || code === 'auth/missing-verification-code') {
+    return 'The verification code is invalid. Please check it and try again.';
+  }
+  if (code === 'auth/code-expired') {
+    return 'The verification code has expired. Please request a new code.';
+  }
+  return 'Unable to complete sign-in verification. Please try again.';
 }
 
 interface AdminLoginPageProps {
@@ -51,41 +71,137 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resolver, setResolver] = useState<MultiFactorResolver | null>(null);
+  const [selectedFactorUid, setSelectedFactorUid] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [phoneVerificationId, setPhoneVerificationId] = useState<string | null>(null);
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
-  if (authReady && isOwner) {
+  useEffect(() => {
+    return () => {
+      recaptchaRef.current?.clear();
+      recaptchaRef.current = null;
+    };
+  }, []);
+
+  if (authReady && isOwner && !resolver) {
     return <Navigate to="/admin/dashboard" replace />;
   }
+
+  const finishOwnerSignIn = async (user: User) => {
+    const accessStatus = await verifyOwnerAccessStatus(user);
+    if (accessStatus === 'transient_error') {
+      setError(
+        'Firestore is temporarily unreachable to verify admin access. Please check your internet connection and try again.'
+      );
+      return;
+    }
+    if (accessStatus !== 'authorized') {
+      await signOut(auth);
+      setResolver(null);
+      setError('Access denied. This Google account is not authorized to administer this site.');
+      return;
+    }
+
+    const posture = getFirebaseSecurityPosture(user);
+    const authStatus = posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING';
+    const authDetail =
+      posture.mfaEnrolledCount > 0 ? 'Google Auth + Firebase MFA' : 'Google Verified Account';
+    appendAdminAuditEntry('Admin Sign-In Verified', authDetail, authStatus);
+    void postServerAuditEvent('admin_sign_in_verified', authDetail, authStatus, {
+      mfaFactorCount: posture.mfaEnrolledCount,
+    });
+    navigate('/admin/dashboard', { replace: true });
+  };
 
   const handleGoogleSignIn = async () => {
     setError(null);
     setLoading(true);
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      const accessStatus = await verifyOwnerAccessStatus(result.user);
-      if (accessStatus === 'transient_error') {
-        setError(
-          'Firestore is temporarily unreachable to verify admin access. Please check your internet connection and try again.'
+      await finishOwnerSignIn(result.user);
+    } catch (err) {
+      if (getAuthErrorCode(err) === 'auth/multi-factor-auth-required') {
+        try {
+          const nextResolver = getMultiFactorResolver(auth, err as MultiFactorError);
+          setResolver(nextResolver);
+          setSelectedFactorUid(nextResolver.hints[0]?.uid || '');
+          setVerificationCode('');
+          setPhoneVerificationId(null);
+          setError(null);
+        } catch {
+          setError('Multi-factor verification could not be initialized. Please sign in again.');
+        }
+      } else {
+        setError(mapSafeAuthError(err));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const selectedHint = resolver?.hints.find((hint) => hint.uid === selectedFactorUid) || null;
+  const isTotpFactor = selectedHint?.factorId === TotpMultiFactorGenerator.FACTOR_ID;
+  const isPhoneFactor = selectedHint?.factorId === PhoneMultiFactorGenerator.FACTOR_ID;
+
+  const handleSendPhoneCode = async () => {
+    if (!resolver || !selectedHint || !isPhoneFactor) return;
+    setError(null);
+    setMfaBusy(true);
+    try {
+      if (!recaptchaRef.current) {
+        recaptchaRef.current = new RecaptchaVerifier(auth, 'admin-mfa-recaptcha', {
+          size: 'invisible',
+        });
+      }
+      const provider = new PhoneAuthProvider(auth);
+      const verificationId = await provider.verifyPhoneNumber(
+        { multiFactorHint: selectedHint, session: resolver.session },
+        recaptchaRef.current
+      );
+      setPhoneVerificationId(verificationId);
+      setVerificationCode('');
+    } catch (err) {
+      recaptchaRef.current?.clear();
+      recaptchaRef.current = null;
+      setError(mapSafeAuthError(err));
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleVerifySecondFactor = async () => {
+    if (!resolver || !selectedHint || verificationCode.trim().length !== 6) return;
+    setError(null);
+    setMfaBusy(true);
+    try {
+      let assertion;
+      if (isTotpFactor) {
+        assertion = TotpMultiFactorGenerator.assertionForSignIn(
+          resolver.session,
+          verificationCode.trim()
         );
+      } else if (isPhoneFactor && phoneVerificationId) {
+        const credential = PhoneAuthProvider.credential(
+          phoneVerificationId,
+          verificationCode.trim()
+        );
+        assertion = PhoneMultiFactorGenerator.assertion(credential);
+      } else {
+        setError('Select a supported second factor to continue.');
         return;
       }
-      if (accessStatus !== 'authorized') {
-        await signOut(auth);
-        setError('Access denied. This Google account is not authorized to administer this site.');
-        return;
-      }
-      const posture = getFirebaseSecurityPosture(result.user);
-      const authStatus = posture.mfaEnrolledCount > 0 ? 'PASS' : 'WARNING';
-      const authDetail =
-        posture.mfaEnrolledCount > 0 ? 'Google Auth + Firebase MFA' : 'Google Verified Account';
-      appendAdminAuditEntry('Admin Sign-In Verified', authDetail, authStatus);
-      void postServerAuditEvent('admin_sign_in_verified', authDetail, authStatus, {
-        mfaFactorCount: posture.mfaEnrolledCount,
-      });
-      navigate('/admin/dashboard', { replace: true });
+
+      const result = await resolver.resolveSignIn(assertion);
+      setResolver(null);
+      recaptchaRef.current?.clear();
+      recaptchaRef.current = null;
+      await finishOwnerSignIn(result.user);
     } catch (err) {
       setError(mapSafeAuthError(err));
     } finally {
-      setLoading(false);
+      setMfaBusy(false);
     }
   };
 
@@ -109,8 +225,90 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
 
         <div className="p-3.5 rounded-md bg-[var(--surface-soft)] dark:bg-[#071021] border border-slate-200/80 dark:border-slate-800 flex items-center gap-2.5 text-xs text-[#687386] dark:text-slate-400">
           <ShieldCheck className="w-4 h-4 text-[var(--brand-accent)] shrink-0" aria-hidden="true" />
-          <span>Restricted to verified site administrator Google authentication</span>
+          <span>Restricted to verified site administrator Google authentication with a supported second factor.</span>
         </div>
+
+        {resolver && (
+          <div className="space-y-4 rounded-md border border-slate-200 dark:border-slate-700 p-4">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--brand-primary)] dark:text-white">
+                Additional verification required
+              </h2>
+              <p className="mt-1 text-xs text-[#687386] dark:text-slate-300">
+                Choose an enrolled factor and enter its six-digit verification code.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              {resolver.hints.map((hint) => (
+                <button
+                  key={hint.uid}
+                  type="button"
+                  onClick={() => {
+                    setSelectedFactorUid(hint.uid);
+                    setVerificationCode('');
+                    setPhoneVerificationId(null);
+                    setError(null);
+                  }}
+                  className={`w-full rounded-md border px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                    selectedFactorUid === hint.uid
+                      ? 'border-[var(--brand-accent)] bg-[var(--brand-accent)]/10 text-[var(--brand-primary)] dark:text-white'
+                      : 'border-slate-200 dark:border-slate-700 text-[#687386] dark:text-slate-300'
+                  }`}
+                >
+                  {hint.factorId === TotpMultiFactorGenerator.FACTOR_ID
+                    ? hint.displayName || 'Authenticator app'
+                    : hint.factorId === PhoneMultiFactorGenerator.FACTOR_ID
+                      ? hint.displayName || 'Phone verification'
+                      : 'Unsupported enrolled factor'}
+                </button>
+              ))}
+            </div>
+
+            {isPhoneFactor && !phoneVerificationId && (
+              <button
+                type="button"
+                disabled={mfaBusy}
+                onClick={() => void handleSendPhoneCode()}
+                className="w-full rounded-md px-4 py-2.5 text-sm font-semibold text-white bg-[var(--brand-accent)] disabled:opacity-60"
+              >
+                {mfaBusy ? 'Sending code…' : 'Send SMS verification code'}
+              </button>
+            )}
+
+            {(isTotpFactor || (isPhoneFactor && phoneVerificationId)) && (
+              <div className="space-y-3">
+                {isPhoneFactor && (
+                  <p className="text-xs text-[#687386] dark:text-slate-300">
+                    A verification code was sent to your enrolled phone.
+                  </p>
+                )}
+                <label className="block text-xs font-semibold text-[#687386] dark:text-slate-300">
+                  Six-digit verification code
+                  <input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={verificationCode}
+                    onChange={(event) =>
+                      setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                    }
+                    className="mt-1.5 w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#071021] px-3 py-2.5 text-sm text-slate-900 dark:text-white"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={mfaBusy || verificationCode.trim().length !== 6}
+                  onClick={() => void handleVerifySecondFactor()}
+                  className="w-full rounded-md px-4 py-2.5 text-sm font-semibold text-white bg-[var(--brand-accent)] disabled:opacity-60"
+                >
+                  {mfaBusy ? 'Verifying…' : 'Verify and continue'}
+                </button>
+              </div>
+            )}
+            <div id="admin-mfa-recaptcha" />
+          </div>
+        )}
 
         {error && (
           <div
@@ -121,14 +319,16 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
           </div>
         )}
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => void handleGoogleSignIn()}
-          className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 disabled:opacity-60 rounded-md transition-opacity"
-        >
-          <span>{loading ? 'Verifying Credentials...' : 'Sign In with Google'}</span>
-        </button>
+        {!resolver && (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void handleGoogleSignIn()}
+            className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[var(--brand-accent)] hover:opacity-95 disabled:opacity-60 rounded-md transition-opacity"
+          >
+            <span>{loading ? 'Verifying Credentials...' : 'Sign In with Google'}</span>
+          </button>
+        )}
       </div>
     </div>
   );
