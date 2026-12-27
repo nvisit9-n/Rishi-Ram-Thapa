@@ -1,5 +1,8 @@
 import type { IncomingMessage } from 'node:http';
-import { verifyOptionalAppCheck } from '../_lib/auth.js';
+import {
+  verifyAuthenticatedUserRequest,
+  verifyOptionalAppCheck,
+} from '../_lib/auth.js';
 import { getAdminFirestore } from '../_lib/firebaseAdmin.js';
 import {
   BodyParseError,
@@ -31,6 +34,16 @@ export default async function handler(
 ): Promise<void> {
   const requestId = getCorrelationId(req);
   if (!handleCorsAndMethod(req, res, ALLOWED_METHODS, requestId)) {
+    return;
+  }
+
+  const authResult = await verifyAuthenticatedUserRequest(req);
+  if (!authResult.ok || !authResult.identity) {
+    sendJson(res, authResult.statusCode || 401, {
+      ok: false,
+      error: authResult.error || 'Authentication required.',
+      requestId,
+    });
     return;
   }
 
