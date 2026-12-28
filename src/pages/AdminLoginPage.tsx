@@ -56,7 +56,10 @@ function mapSafeAuthError(err: unknown, stage = 'sign-in'): string {
   if (code === 'auth/code-expired') {
     return 'The verification code has expired. Please request a new code.' + suffix;
   }
-  if (code === 'auth/operation-not-allowed' || code === 'auth/unsupported-first-factor') {\n    return 'Firebase Authentication is not configured to allow this MFA operation. Enable TOTP MFA for the staging project in Firebase Console.' + suffix;\n  }\n  if (code === 'auth/invalid-app-credential' || code === 'auth/captcha-check-failed') {\n    return 'Firebase rejected the app verification challenge. Check the staging reCAPTCHA / App Check configuration and authorized domains.' + suffix;\n  }\n  if (code === 'auth/multi-factor-info-not-found') {\n    return 'No matching second-factor enrollment was found for this account. Sign in again and check the enrolled factor.' + suffix;\n  }\n  if (code === 'auth/invalid-credential') {\n    return 'Google sign-in credential was rejected. Check the staging Google provider configuration and retry.' + suffix;\n  }\n  return 'Unable to complete sign-in verification. Please try again.' + suffix;
+  if (code === 'auth/operation-not-allowed' || code === 'auth/unsupported-first-factor') {\n    return 'Firebase Authentication is not configured to allow this MFA operation. Enable TOTP MFA for the staging project in Firebase Console.' + suffix;\n  }
+  if (code === 'auth/invalid-app-credential' || code === 'auth/captcha-check-failed') {\n    return 'Firebase rejected the app verification challenge. Check the staging reCAPTCHA / App Check configuration and authorized domains.' + suffix;\n  }
+  if (code === 'auth/multi-factor-info-not-found') {\n    return 'No matching second-factor enrollment was found for this account. Sign in again and check the enrolled factor.' + suffix;\n  }
+  if (code === 'auth/invalid-credential') {\n    return 'Google sign-in credential was rejected. Check the staging Google provider configuration and retry.' + suffix;\n  }\n  return 'Unable to complete sign-in verification. Please try again.' + suffix;
 }
 
 interface AdminLoginPageProps {
