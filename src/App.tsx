@@ -31,6 +31,7 @@ import {
   auth,
   db,
   reportSnapshotListenerError,
+  getFirebaseSecurityPosture,
   verifyOwnerAccessStatus,
 } from './firebase';
 import {
@@ -377,6 +378,19 @@ export default function App() {
       if (!user) {
         if (!active) return;
         setAuthUser(null);
+        setIsOwner(false);
+        setStudioState((prev) => ({ ...prev, open: false }));
+        setQuickImageEditor(null);
+        setAuthReady(true);
+        return;
+      }
+
+      // A valid Google session is not sufficient for owner privileges.
+      // Keep the user signed in so /admin/login can enroll the first TOTP factor,
+      // but fail closed until Firebase reports an enrolled second factor.
+      if (getFirebaseSecurityPosture(user).mfaEnrolledCount === 0) {
+        if (!active || seq !== authCheckSeqRef.current) return;
+        setAuthUser(user);
         setIsOwner(false);
         setStudioState((prev) => ({ ...prev, open: false }));
         setQuickImageEditor(null);
