@@ -127,7 +127,7 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
     const posture = getFirebaseSecurityPosture(user);
     if (posture.mfaEnrolledCount === 0 || !(await hasVerifiedMfaSignIn(user))) {
       await signOut(auth);
-      setError('Admin access requires an enrolled authenticator or phone second factor.');
+      setError('Admin access requires an enrolled authenticator-app (TOTP) second factor.');
       return;
     }
     const authStatus = 'PASS';
@@ -164,7 +164,7 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
           const nextResolver = getMultiFactorResolver(auth, err as MultiFactorError);
           setResolver(nextResolver);
           setSelectedFactorUid(
-            nextResolver.hints.find((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID)?.uid || ''
+            (nextResolver.hints.find((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID) || nextResolver.hints[0])?.uid || ''
           );
           setVerificationCode('');
           setPhoneVerificationId(null);
@@ -262,6 +262,19 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
       setResolver(null);
       recaptchaRef.current?.clear();
       recaptchaRef.current = null;
+      if (isPhoneFactor) {
+        // Existing phone MFA is accepted only as a one-time migration step.
+        // The user must enroll TOTP and complete a fresh TOTP sign-in before owner access.
+        const session = await multiFactor(result.user).getSession();
+        const secret = await TotpMultiFactorGenerator.generateSecret(session);
+        setEnrollmentUser(result.user);
+        setTotpSecret(secret);
+        setEnrollmentCode('');
+        setVerificationCode('');
+        setPhoneVerificationId(null);
+        setError('Phone verification was used only to migrate this account. Set up an authenticator app; SMS cannot complete administrator sign-in.');
+        return;
+      }
       await finishOwnerSignIn(result.user);
     } catch (err) {
       setError(mapSafeAuthError(err));
@@ -351,9 +364,9 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
               </p>
             </div>
 
-            {resolver.hints.some((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID) ? (
+            {resolver.hints.some((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID || hint.factorId === PhoneMultiFactorGenerator.FACTOR_ID) ? (
             <div className="space-y-2">
-              {resolver.hints.filter((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID).map((hint) => (
+              {resolver.hints.filter((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID || hint.factorId === PhoneMultiFactorGenerator.FACTOR_ID).map((hint) => (
                 <button
                   key={hint.uid}
                   type="button"
@@ -378,7 +391,7 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
               ))}
             </div>
             ) : (
-              <p className="text-xs text-rose-600">No authenticator-app factor is enrolled on this account. SMS verification is not accepted for administrator access.</p>
+              <p className="text-xs text-rose-600">No supported second factor is enrolled. Contact the site owner to recover account access.</p>
             )}
 
             {isPhoneFactor && !phoneVerificationId && (
