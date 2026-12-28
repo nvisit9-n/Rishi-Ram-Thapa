@@ -18,6 +18,7 @@ import { Lock, ShieldCheck } from 'lucide-react';
 import {
   auth,
   getFirebaseSecurityPosture,
+  hasVerifiedMfaSignIn,
   googleProvider,
   verifyOwnerAccessStatus,
 } from '../firebase';
@@ -124,7 +125,7 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
     }
 
     const posture = getFirebaseSecurityPosture(user);
-    if (posture.mfaEnrolledCount === 0) {
+    if (posture.mfaEnrolledCount === 0 || !(await hasVerifiedMfaSignIn(user))) {
       await signOut(auth);
       setError('Admin access requires an enrolled authenticator or phone second factor.');
       return;
