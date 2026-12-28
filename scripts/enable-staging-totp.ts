@@ -32,14 +32,15 @@ async function main(): Promise<void> {
   if (
     existingTotpIndex >= 0 &&
     providers[existingTotpIndex]?.state === 'ENABLED' &&
-    existing?.state === 'ENABLED'
+    existing?.state === 'ENABLED' &&
+    !(existing?.factorIds ?? []).includes('phone')
   ) {
     console.log(
       JSON.stringify({
         result: 'already_enabled',
         projectId: REQUIRED_PROJECT_ID,
         totp: 'ENABLED',
-        smsConfigurationPreserved: true,
+        smsSecondFactor: 'DISABLED',
       })
     );
     return;
@@ -59,7 +60,7 @@ async function main(): Promise<void> {
   await manager.updateProjectConfig({
     multiFactorConfig: {
       state: 'ENABLED',
-      ...(existing?.factorIds ? { factorIds: [...existing.factorIds] } : {}),
+      factorIds: [],
       providerConfigs: providers,
     },
   });
@@ -84,7 +85,7 @@ async function main(): Promise<void> {
       projectId: REQUIRED_PROJECT_ID,
       totp: 'ENABLED',
       adjacentIntervals: 1,
-      smsConfigurationPreserved: true,
+      smsSecondFactor: 'DISABLED',
     })
   );
 }
