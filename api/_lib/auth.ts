@@ -37,10 +37,10 @@ export interface UserAuthVerificationResult {
 /** Only Firebase-supported second factors are accepted for owner/admin access. */
 export function getSupportedSecondFactorClaim(
   firebaseClaim: unknown
-): 'phone' | 'totp' | null {
+): 'totp' | null {
   if (!firebaseClaim || typeof firebaseClaim !== 'object') return null;
   const factor = (firebaseClaim as Record<string, unknown>).sign_in_second_factor;
-  return factor === 'phone' || factor === 'totp' ? factor : null;
+  return factor === 'totp' ? factor : null;
 }
 
 /** Student quiz access requires a real Firebase account, never an anonymous session. */
@@ -169,7 +169,7 @@ export async function verifyOwnerRequest(
       return {
         ok: false,
         statusCode: 403,
-        error: 'A supported second factor (phone or authenticator app) is required.',
+        error: 'An authenticator-app TOTP second factor is required.',
       };
     }
 
