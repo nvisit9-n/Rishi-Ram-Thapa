@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
-import { User, onAuthStateChanged, signOut } from 'firebase/auth';
+import { User, onIdTokenChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { ArrowLeft } from 'lucide-react';
 import {
@@ -373,7 +373,7 @@ export default function App() {
   // Listen to Firebase Auth state and enforce server-verified owner permissions
   useEffect(() => {
     let active = true;
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onIdTokenChanged(auth, (user) => {
       const seq = ++authCheckSeqRef.current;
       if (!user) {
         if (!active) return;
