@@ -145,7 +145,10 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
     setLoading(true);
     try {
       const result = await signInWithPopup(auth, googleProvider);
-      if (multiFactor(result.user).enrolledFactors.length === 0) {
+      const hasTotpEnrollment = multiFactor(result.user).enrolledFactors.some(
+        (factor) => factor.factorId === TotpMultiFactorGenerator.FACTOR_ID
+      );
+      if (!hasTotpEnrollment) {
         const session = await multiFactor(result.user).getSession();
         const secret = await TotpMultiFactorGenerator.generateSecret(session);
         setEnrollmentUser(result.user);
