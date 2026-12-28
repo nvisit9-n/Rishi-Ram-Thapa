@@ -33,14 +33,13 @@ async function main(): Promise<void> {
     existingTotpIndex >= 0 &&
     providers[existingTotpIndex]?.state === 'ENABLED' &&
     existing?.state === 'ENABLED' &&
-    !(existing?.factorIds ?? []).includes('phone')
   ) {
     console.log(
       JSON.stringify({
         result: 'already_enabled',
         projectId: REQUIRED_PROJECT_ID,
         totp: 'ENABLED',
-        smsSecondFactor: 'DISABLED',
+        smsSecondFactor: (existing?.factorIds ?? []).includes('phone') ? 'PRESERVED' : 'NOT_ENABLED',
       })
     );
     return;
@@ -60,7 +59,8 @@ async function main(): Promise<void> {
   await manager.updateProjectConfig({
     multiFactorConfig: {
       state: 'ENABLED',
-      factorIds: [],
+      // Preserve existing phone MFA for non-admin users; owner sign-in is enforced as TOTP-only in app/API code.
+      factorIds: existing?.factorIds ?? [],
       providerConfigs: providers,
     },
   });
@@ -72,8 +72,11 @@ async function main(): Promise<void> {
       (provider) =>
         provider.state === 'ENABLED' && Boolean(provider.totpProviderConfig)
     );
+  const phoneFactorsPreserved =
+    JSON.stringify([...(after.multiFactorConfig?.factorIds ?? [])].sort()) ===
+    JSON.stringify([...(existing?.factorIds ?? [])].sort());
 
-  if (!totpEnabled) {
+  if (!totpEnabled || !phoneFactorsPreserved) {
     throw new Error(
       'Firebase accepted the update but TOTP could not be confirmed as enabled. Inspect project configuration before proceeding.'
     );
@@ -85,7 +88,7 @@ async function main(): Promise<void> {
       projectId: REQUIRED_PROJECT_ID,
       totp: 'ENABLED',
       adjacentIntervals: 1,
-      smsSecondFactor: 'DISABLED',
+      smsSecondFactor: phoneFactorsPreserved && (after.multiFactorConfig?.factorIds ?? []).includes('phone') ? 'PRESERVED' : 'NOT_ENABLED',
     })
   );
 }
