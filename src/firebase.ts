@@ -201,7 +201,7 @@ export async function hasVerifiedMfaSignIn(user: User | null): Promise<boolean> 
     const firebaseClaim = tokenResult.claims.firebase;
     if (!firebaseClaim || typeof firebaseClaim !== 'object') return false;
     const secondFactor = (firebaseClaim as Record<string, unknown>).sign_in_second_factor;
-    return secondFactor === 'phone' || secondFactor === 'totp';
+    return secondFactor === 'totp';
   } catch {
     return false;
   }
