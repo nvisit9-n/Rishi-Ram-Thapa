@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   if (
     existingTotpIndex >= 0 &&
     providers[existingTotpIndex]?.state === 'ENABLED' &&
-    existing?.state === 'ENABLED' &&
+    existing?.state === 'ENABLED'
   ) {
     console.log(
       JSON.stringify({
