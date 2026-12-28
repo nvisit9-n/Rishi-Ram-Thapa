@@ -160,7 +160,9 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
         try {
           const nextResolver = getMultiFactorResolver(auth, err as MultiFactorError);
           setResolver(nextResolver);
-          setSelectedFactorUid(nextResolver.hints[0]?.uid || '');
+          setSelectedFactorUid(
+            nextResolver.hints.find((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID)?.uid || ''
+          );
           setVerificationCode('');
           setPhoneVerificationId(null);
           setError(null);
@@ -346,8 +348,9 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
               </p>
             </div>
 
+            {resolver.hints.some((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID) ? (
             <div className="space-y-2">
-              {resolver.hints.map((hint) => (
+              {resolver.hints.filter((hint) => hint.factorId === TotpMultiFactorGenerator.FACTOR_ID).map((hint) => (
                 <button
                   key={hint.uid}
                   type="button"
@@ -371,6 +374,9 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
                 </button>
               ))}
             </div>
+            ) : (
+              <p className="text-xs text-rose-600">No authenticator-app factor is enrolled on this account. SMS verification is not accepted for administrator access.</p>
+            )}
 
             {isPhoneFactor && !phoneVerificationId && (
               <button
