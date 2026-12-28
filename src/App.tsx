@@ -31,7 +31,7 @@ import {
   auth,
   db,
   reportSnapshotListenerError,
-  getFirebaseSecurityPosture,
+  hasVerifiedMfaSignIn,
   verifyOwnerAccessStatus,
 } from './firebase';
 import {
@@ -373,7 +373,7 @@ export default function App() {
   // Listen to Firebase Auth state and enforce server-verified owner permissions
   useEffect(() => {
     let active = true;
-    const unsubscribe = onIdTokenChanged(auth, (user) => {
+    const unsubscribe = onIdTokenChanged(auth, async (user) => {
       const seq = ++authCheckSeqRef.current;
       if (!user) {
         if (!active) return;
@@ -388,7 +388,7 @@ export default function App() {
       // A valid Google session is not sufficient for owner privileges.
       // Keep the user signed in so /admin/login can enroll the first TOTP factor,
       // but fail closed until Firebase reports an enrolled second factor.
-      if (getFirebaseSecurityPosture(user).mfaEnrolledCount === 0) {
+      if (!(await hasVerifiedMfaSignIn(user))) {
         if (!active || seq !== authCheckSeqRef.current) return;
         setAuthUser(user);
         setIsOwner(false);
