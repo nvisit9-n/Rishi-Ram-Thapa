@@ -174,7 +174,11 @@ export function AdminLoginPage({ isOwner, authReady }: AdminLoginPageProps) {
       setEnrollmentUser(null);
       setTotpSecret(null);
       setEnrollmentCode('');
-      await finishOwnerSignIn(enrollmentUser);
+      // Enrollment does not retroactively make the current single-factor session
+      // an MFA-authenticated session. Sign out and require a fresh Google + TOTP
+      // sign-in so Firebase issues a token containing firebase.sign_in_second_factor.
+      await signOut(auth);
+      setError('Authenticator enrolled successfully. Sign in again and verify your six-digit authenticator code to complete MFA login.');
     } catch (err) {
       setError(mapSafeAuthError(err));
     } finally {
