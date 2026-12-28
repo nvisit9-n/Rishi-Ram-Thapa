@@ -31,30 +31,32 @@ function getAuthErrorCode(err: unknown): string {
     : '';
 }
 
-function mapSafeAuthError(err: unknown): string {
+function mapSafeAuthError(err: unknown, stage = 'sign-in'): string {
   const code = getAuthErrorCode(err);
+  const suffix = code ? ` (Firebase: ${code})` : '';
+  console.warn('Admin authentication step failed:', { stage, code: code || 'unknown' });
   if (code === 'auth/popup-closed-by-user') {
-    return 'Sign-in popup was closed before completing verification.';
+    return 'Sign-in popup was closed before completing verification.' + suffix;
   }
   if (code === 'auth/popup-blocked') {
-    return 'Browser blocked the sign-in popup. Please allow popups for this site and try again.';
+    return 'Browser blocked the sign-in popup. Please allow popups for this site and try again.' + suffix;
   }
   if (code === 'auth/network-request-failed') {
-    return 'Network error during sign-in. Please check your connection and try again.';
+    return 'Network error during sign-in. Please check your connection and try again.' + suffix;
   }
   if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
-    return 'Too many verification attempts. Please wait a few minutes and try again.';
+    return 'Too many verification attempts. Please wait a few minutes and try again.' + suffix;
   }
   if (code === 'auth/unauthorized-domain') {
-    return 'This domain is not authorized for sign-in.';
+    return 'This domain is not authorized for sign-in.' + suffix;
   }
   if (code === 'auth/invalid-verification-code' || code === 'auth/missing-verification-code') {
-    return 'The verification code is invalid. Please check it and try again.';
+    return 'The verification code is invalid. Please check it and try again.' + suffix;
   }
   if (code === 'auth/code-expired') {
-    return 'The verification code has expired. Please request a new code.';
+    return 'The verification code has expired. Please request a new code.' + suffix;
   }
-  return 'Unable to complete sign-in verification. Please try again.';
+  if (code === 'auth/operation-not-allowed' || code === 'auth/unsupported-first-factor') {\n    return 'Firebase Authentication is not configured to allow this MFA operation. Enable TOTP MFA for the staging project in Firebase Console.' + suffix;\n  }\n  if (code === 'auth/invalid-app-credential' || code === 'auth/captcha-check-failed') {\n    return 'Firebase rejected the app verification challenge. Check the staging reCAPTCHA / App Check configuration and authorized domains.' + suffix;\n  }\n  if (code === 'auth/multi-factor-info-not-found') {\n    return 'No matching second-factor enrollment was found for this account. Sign in again and check the enrolled factor.' + suffix;\n  }\n  if (code === 'auth/invalid-credential') {\n    return 'Google sign-in credential was rejected. Check the staging Google provider configuration and retry.' + suffix;\n  }\n  return 'Unable to complete sign-in verification. Please try again.' + suffix;
 }
 
 interface AdminLoginPageProps {
