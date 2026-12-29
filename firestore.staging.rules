@@ -5,7 +5,7 @@ rules_version = '2';
 //   Database: (default)
 //
 // Differences vs production firestore.rules:
-//   - Tightens /mcqs/{mcqId} reads (get & list) to owner-only (nvisit9@gmail.com)
+//   - Requires TOTP second factor for owner access; tightens /mcqs/{mcqId} reads to owner-only
 //   - Adds split /mcq_public/{mcqId} (public read ONLY published, NO correctIndex/explanation)
 //   - Adds split /mcq_answers/{mcqId} (STRICT owner/server-only answer keys)
 //   - Enforces explicit MIME allowlist + dataUrl prefix match on /portfolio_media/{mediaId}
@@ -43,7 +43,7 @@ service cloud.firestore {
       return isSignedIn()
         && request.auth.token.email == 'nvisit9@gmail.com'
         && request.auth.token.email_verified == true
-        && request.auth.token.firebase.sign_in_second_factor in ['phone', 'totp'];
+        && request.auth.token.firebase.sign_in_second_factor == 'totp';
     }
 
     function isValidOwnerUidField(data) {
