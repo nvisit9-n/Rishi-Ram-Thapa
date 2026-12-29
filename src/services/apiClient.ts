@@ -62,6 +62,8 @@ export interface ServerSecurityStatusResponse {
 
 async function buildApiHeaders(options: {
   includeAuth?: boolean;
+  /** Force-refresh Firebase ID tokens for owner-only endpoints before sending them. */
+  forceRefreshAuth?: boolean;
   includeAppCheck?: boolean;
   hasJsonBody?: boolean;
 }): Promise<Record<string, string>> {
@@ -70,7 +72,7 @@ async function buildApiHeaders(options: {
     headers['Content-Type'] = 'application/json';
   }
   if (options.includeAuth && auth.currentUser) {
-    const idToken = await auth.currentUser.getIdToken();
+    const idToken = await auth.currentUser.getIdToken(options.forceRefreshAuth ?? false);
     if (idToken) {
       headers.Authorization = `Bearer ${idToken}`;
     }
@@ -246,6 +248,7 @@ export async function postServerAuditEvent(
       method: 'POST',
       headers: await buildApiHeaders({
         includeAuth: true,
+        forceRefreshAuth: true,
         includeAppCheck: true,
         hasJsonBody: true,
       }),
@@ -266,7 +269,7 @@ export async function fetchServerAuditLogs(
   try {
     const res = await fetch(`/api/admin/audit?limit=${encodeURIComponent(String(limit))}`, {
       method: 'GET',
-      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true || !Array.isArray(data.entries)) {
@@ -302,7 +305,7 @@ export async function fetchServerSecurityStatus(): Promise<
   try {
     const res = await fetch('/api/admin/security-status', {
       method: 'GET',
-      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true) {
@@ -335,7 +338,7 @@ export async function seedStarterMcqsOnServer(): Promise<
   try {
     const res = await fetch('/api/admin/seed-mcqs', {
       method: 'POST',
-      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true) {
