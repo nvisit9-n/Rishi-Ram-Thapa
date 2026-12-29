@@ -2,9 +2,9 @@ name: CodeQL Security Analysis
 
 on:
   pull_request:
-    branches: [main, new-branch]
+    branches: [main, new-branch, security-hardening-audit, security-hardening-quiz-auth-mfa]
   push:
-    branches: [main, new-branch, security-hardening-audit]
+    branches: [main, new-branch, security-hardening-audit, security-hardening-quiz-auth-mfa]
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
