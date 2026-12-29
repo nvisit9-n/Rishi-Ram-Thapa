@@ -458,8 +458,8 @@ async function run(): Promise<void> {
     );
   });
 
-  await test('Admin MFA accepts only verified phone or TOTP second-factor claims', () => {
-    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'phone' }) === 'phone', 'phone MFA accepted');
+  await test('Admin MFA accepts only TOTP second-factor claims', () => {
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'phone' }) === null, 'phone MFA rejected for owner/admin access');
     assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'totp' }) === 'totp', 'TOTP MFA accepted');
     assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'password' }) === null, 'primary factor is not MFA');
     assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'sms' }) === null, 'unsupported factor rejected');
