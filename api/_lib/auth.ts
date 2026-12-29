@@ -27,6 +27,24 @@ export interface VerifiedUserIdentity {
   signInProvider: string;
 }
 
+/** Logs only sanitized Firebase Auth error metadata; never logs bearer tokens or claims. */
+function logTokenVerificationFailure(error: unknown, context: 'owner' | 'user'): void {
+  const record =
+    error && typeof error === 'object'
+      ? (error as { code?: unknown; name?: unknown })
+      : {};
+  console.warn(
+    JSON.stringify({
+      event: 'firebase_id_token_verification_failed',
+      context,
+      errorCode:
+        typeof record.code === 'string' ? record.code.slice(0, 80) : 'unknown',
+      errorName:
+        typeof record.name === 'string' ? record.name.slice(0, 80) : 'Error',
+    })
+  );
+}
+
 export interface UserAuthVerificationResult {
   ok: boolean;
   statusCode?: number;
@@ -88,7 +106,8 @@ export async function verifyAuthenticatedUserRequest(
         signInProvider: String(firebaseClaim.sign_in_provider),
       },
     };
-  } catch {
+  } catch (error) {
+    logTokenVerificationFailure(error, 'user');
     return {
       ok: false,
       statusCode: 401,
@@ -183,7 +202,8 @@ export async function verifyOwnerRequest(
         hasSecondFactorClaim: true,
       },
     };
-  } catch {
+  } catch (error) {
+    logTokenVerificationFailure(error, 'owner');
     return {
       ok: false,
       statusCode: 401,
