@@ -3,7 +3,7 @@ import {
   verifyAuthenticatedUserRequest,
   verifyOptionalAppCheck,
 } from '../_lib/auth.js';
-import { getAdminFirestore } from '../_lib/firebaseAdmin.js';
+import { classifyFirestoreError, getAdminFirestore } from '../_lib/firebaseAdmin.js';
 import {
   BodyParseError,
   extractClientIp,
@@ -73,7 +73,7 @@ export default async function handler(
   const limiter = createFirestoreRateLimitStore(db);
 
   try {
-    const [minuteLimit, hourlyLimit] = await Promise.all([
+    const [minuteLimit, hourlyLimit, uidMinuteLimit, uidHourlyLimit] = await Promise.all([
       limiter.consume(
         buildRateLimitKey(QUIZ_GRADE_RATE_LIMIT_POLICIES.ipMinute.scope, ip),
         QUIZ_GRADE_RATE_LIMIT_POLICIES.ipMinute,
@@ -84,10 +84,30 @@ export default async function handler(
         QUIZ_GRADE_RATE_LIMIT_POLICIES.ipHourly,
         nowMs
       ),
+      limiter.consume(
+        buildRateLimitKey(QUIZ_GRADE_RATE_LIMIT_POLICIES.uidMinute.scope, authResult.identity.uid),
+        QUIZ_GRADE_RATE_LIMIT_POLICIES.uidMinute,
+        nowMs
+      ),
+      limiter.consume(
+        buildRateLimitKey(QUIZ_GRADE_RATE_LIMIT_POLICIES.uidHourly.scope, authResult.identity.uid),
+        QUIZ_GRADE_RATE_LIMIT_POLICIES.uidHourly,
+        nowMs
+      ),
     ]);
 
-    if (!minuteLimit.allowed || !hourlyLimit.allowed) {
-      const retryAfter = Math.max(minuteLimit.retryAfterSeconds, hourlyLimit.retryAfterSeconds);
+    if (
+      !minuteLimit.allowed ||
+      !hourlyLimit.allowed ||
+      !uidMinuteLimit.allowed ||
+      !uidHourlyLimit.allowed
+    ) {
+      const retryAfter = Math.max(
+        minuteLimit.retryAfterSeconds,
+        hourlyLimit.retryAfterSeconds,
+        uidMinuteLimit.retryAfterSeconds,
+        uidHourlyLimit.retryAfterSeconds
+      );
       res.setHeader('Retry-After', String(retryAfter));
       sendJson(res, 429, {
         ok: false,
@@ -98,9 +118,12 @@ export default async function handler(
       return;
     }
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'quiz_grade_ratelimit_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 503, {
       ok: false,
@@ -200,9 +223,12 @@ export default async function handler(
       requestId,
     });
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'quiz_grade_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 500, {
       ok: false,

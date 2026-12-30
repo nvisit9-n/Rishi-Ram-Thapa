@@ -5,8 +5,8 @@ import {
   writeServerAuditLog,
   type SafeAuditLogRecord,
 } from '../_lib/auditLog.js';
-import { verifyOwnerRequest } from '../_lib/auth.js';
-import { getAdminFirestore } from '../_lib/firebaseAdmin.js';
+import { verifyOptionalAppCheck, verifyOwnerRequest } from '../_lib/auth.js';
+import { classifyFirestoreError, getAdminFirestore } from '../_lib/firebaseAdmin.js';
 import {
   BodyParseError,
   getCorrelationId,
@@ -40,6 +40,16 @@ export default async function handler(
     sendJson(res, authResult.statusCode || 401, {
       ok: false,
       error: authResult.error || 'Authentication required.',
+      requestId,
+    });
+    return;
+  }
+
+  const appCheck = await verifyOptionalAppCheck(req);
+  if (!appCheck.ok) {
+    sendJson(res, 403, {
+      ok: false,
+      error: appCheck.error || 'Request verification failed.',
       requestId,
     });
     return;
@@ -103,9 +113,12 @@ export default async function handler(
       });
       return;
     } catch (err) {
+      const diag = classifyFirestoreError(err);
       logServerEvent('error', 'admin_audit_read_failed', {
         requestId,
-        message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+        errorCode: diag.errorCode,
+        errorCategory: diag.errorCategory,
+        databaseMode: diag.databaseMode,
       });
       sendJson(res, 500, {
         ok: false,
@@ -169,9 +182,12 @@ export default async function handler(
       });
       return;
     }
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'admin_audit_write_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 500, {
       ok: false,
