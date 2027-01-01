@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -15,6 +15,7 @@ import { McqDifficulty, McqQuestion, PublicMcqQuestion, toPublicMcqQuestion } fr
 import { ServerQuizGradeItem, gradeQuizAnswersOnServer } from '../services/apiClient';
 import { usePageSeo } from '../utils/seo';
 import { PageBreadcrumbs } from '../components/PageBreadcrumbs';
+import { QuizStudentRegistration } from '../components/QuizStudentRegistration';
 
 interface QuizPageProps {
   questions: (PublicMcqQuestion | McqQuestion)[];
@@ -75,6 +76,8 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
   const [gradedResults, setGradedResults] = useState<Record<string, ServerQuizGradeItem>>({});
   const [checkingAnswer, setCheckingAnswer] = useState(false);
   const [gradeError, setGradeError] = useState<string | null>(null);
+  const [studentRegistered, setStudentRegistered] = useState(false);
+  const handleStudentReady = useCallback(() => setStudentRegistered(true), []);
 
   const candidatePool = useMemo(() => {
     return publishedPool.filter((q) => {
@@ -210,7 +213,8 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
       </section>
 
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-12 space-y-8">
-        {phase === 'setup' && (
+        {!studentRegistered && <QuizStudentRegistration onReady={handleStudentReady} />}
+        {studentRegistered && phase === 'setup' && (
           <div
             style={{ borderRadius: 'var(--radius-card)' }}
             className="p-6 sm:p-8 bg-[var(--surface-soft)] dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-6"
@@ -348,7 +352,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
           </div>
         )}
 
-        {phase === 'active' && currentQuestion && (
+        {studentRegistered && phase === 'active' && currentQuestion && (
           <div
             style={{ borderRadius: 'var(--radius-card)' }}
             className="p-5 sm:p-8 bg-white dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-6"
@@ -526,7 +530,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
           </div>
         )}
 
-        {phase === 'summary' && (
+        {studentRegistered && phase === 'summary' && (
           <div className="space-y-8">
             <div
               style={{ borderRadius: 'var(--radius-card)' }}
