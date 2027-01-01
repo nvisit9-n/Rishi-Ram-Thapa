@@ -449,3 +449,18 @@ export async function setQuizRecordPublished(recordId: string, publish: boolean)
     return { ok: true };
   } catch { return { ok: false, status: 0, error: 'Unable to reach quiz records service.' }; }
 }
+
+
+export interface PublishedQuizResult {
+  id: string; dayKey: string; submittedAt: string; score: number; total: number;
+  accuracyPct: number; publishedAt: string | null;
+}
+
+export async function fetchQuizPublishedResults(): Promise<{ ok: true; results: PublishedQuizResult[] } | ApiErrorResult> {
+  try {
+    const res = await fetch('/api/quiz/results', { headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }) });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true || !Array.isArray(data.results)) return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to load published results.' };
+    return { ok: true, results: data.results as PublishedQuizResult[] };
+  } catch { return { ok: false, status: 0, error: 'Unable to reach published results service.' }; }
+}
