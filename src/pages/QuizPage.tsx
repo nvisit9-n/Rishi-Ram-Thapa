@@ -71,6 +71,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
   const [questionLimit, setQuestionLimit] = useState<number>(10);
   const [phase, setPhase] = useState<QuizPhase>('setup');
   const [sessionQuestions, setSessionQuestions] = useState<PublicMcqQuestion[]>([]);
+  const [attemptId, setAttemptId] = useState('');
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [gradedResults, setGradedResults] = useState<Record<string, ServerQuizGradeItem>>({});
@@ -94,6 +95,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
     );
     if (chosen.length === 0) return;
     setSessionQuestions(chosen);
+    setAttemptId(crypto.randomUUID());
     setCurrentIndex(0);
     setAnswers({});
     setGradedResults({});
@@ -125,7 +127,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
     try {
       const res = await gradeQuizAnswersOnServer([
         { questionId: currentQuestion.id, selectedIndex: selectedOption },
-      ]);
+      ], attemptId, sessionQuestions.length);
       if (!res.ok) {
         setGradeError(res.error);
         return;
