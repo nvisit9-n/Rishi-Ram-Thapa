@@ -47,7 +47,8 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
     const ref = db.collection('quiz_attempts').doc(recordId);
     const snap = await ref.get();
     if (!snap.exists || snap.data()?.complete !== true) { sendJson(res, 404, { ok: false, error: 'Completed quiz record not found.', requestId }); return; }
-    await ref.update({ publicationStatus: publish ? 'published' : 'unpublished', publishedAt: publish ? FieldValue.serverTimestamp() : null, publishedBy: owner.identity.uid, publicationUpdatedAt: FieldValue.serverTimestamp() });
+    const publicationTime = new Date().toISOString();
+    await ref.update({ publicationStatus: publish ? 'published' : 'unpublished', publishedAt: publish ? publicationTime : null, publishedBy: owner.identity.uid, publicationUpdatedAt: publicationTime });
     await writeServerAuditLog(db, { action: publish ? 'quiz_result_published' : 'quiz_result_unpublished', target: recordId, status: 'PASS', correlationId: requestId, identity: owner.identity, source: 'server' });
     sendJson(res, 200, { ok: true, recordId, publicationStatus: publish ? 'published' : 'unpublished', requestId });
   } catch (error) {
