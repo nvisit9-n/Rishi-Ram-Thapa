@@ -365,3 +365,51 @@ export async function seedStarterMcqsOnServer(): Promise<
   }
 }
 
+
+
+export interface QuizStudentProfile {
+  fullName: string;
+  mobile: string;
+  email: string;
+  province: string;
+  district: string;
+  municipality: string;
+  profileComplete: boolean;
+}
+
+export async function fetchQuizStudentProfile(): Promise<
+  { ok: true; profile: QuizStudentProfile | null } | ApiErrorResult
+> {
+  try {
+    const res = await fetch('/api/quiz/student', {
+      method: 'GET',
+      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true) {
+      return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to load student profile.' };
+    }
+    return { ok: true, profile: data.profile as QuizStudentProfile | null };
+  } catch {
+    return { ok: false, status: 0, error: 'Unable to reach student registration service.' };
+  }
+}
+
+export async function saveQuizStudentProfile(profile: Omit<QuizStudentProfile, 'profileComplete'>): Promise<
+  { ok: true; profile: QuizStudentProfile } | ApiErrorResult
+> {
+  try {
+    const res = await fetch('/api/quiz/student', {
+      method: 'POST',
+      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true, hasJsonBody: true }),
+      body: JSON.stringify(profile),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true || !data.profile) {
+      return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to save student details.' };
+    }
+    return { ok: true, profile: data.profile as QuizStudentProfile };
+  } catch {
+    return { ok: false, status: 0, error: 'Unable to reach student registration service.' };
+  }
+}
