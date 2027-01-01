@@ -77,7 +77,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
   const [gradedResults, setGradedResults] = useState<Record<string, ServerQuizGradeItem>>({});
   const [checkingAnswer, setCheckingAnswer] = useState(false);
   const [gradeError, setGradeError] = useState<string | null>(null);
-  const [studentRegistered, setStudentRegistered] = useState(false);
+  const [studentRegistered, setStudentRegistered] = useState(isOwner);
   const handleStudentReady = useCallback(() => setStudentRegistered(true), []);
 
   const candidatePool = useMemo(() => {
