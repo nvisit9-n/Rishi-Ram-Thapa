@@ -133,7 +133,9 @@ export async function fetchPublicQuizQuestions(): Promise<
 }
 
 export async function gradeQuizAnswersOnServer(
-  answers: { questionId: string; selectedIndex: number }[]
+  answers: { questionId: string; selectedIndex: number }[],
+  attemptId: string,
+  attemptTotal: number
 ): Promise<ServerQuizGradeResponse | ApiErrorResult> {
   try {
     const res = await fetch('/api/quiz/grade', {
@@ -143,7 +145,7 @@ export async function gradeQuizAnswersOnServer(
         includeAuth: true,
         includeAppCheck: true,
       }),
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ answers, attemptId, attemptTotal }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true || !Array.isArray(data.results)) {
