@@ -1,0 +1,17 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AdminQuizRecord, fetchAdminQuizRecords, setQuizRecordPublished } from '../services/apiClient';
+export function AdminQuizRecordsPanel() {
+  const [records,setRecords]=useState<AdminQuizRecord[]>([]);
+  const [date,setDate]=useState('');
+  const [loading,setLoading]=useState(true);
+  const [busyId,setBusyId]=useState('');
+  const [error,setError]=useState('');
+  const load=useCallback(async()=>{setLoading(true);setError('');const result=await fetchAdminQuizRecords(date);if(result.ok)setRecords(result.records);else setError(result.error);setLoading(false);},[date]);
+  useEffect(()=>{void load();},[load]);
+  const toggle=async(record:AdminQuizRecord)=>{setBusyId(record.id);setError('');const result=await setQuizRecordPublished(record.id,record.publicationStatus!=='published');if(result.ok)await load();else setError(result.error);setBusyId('');};
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold">Student &amp; MCQ Management</h2><p className="text-sm text-slate-500 mt-1">Daily student submissions and private result publication.</p></div><div className="flex gap-2 items-end"><label className="text-xs space-y-1"><span>Submission date</span><input type="date" value={date} onChange={e=>setDate(e.target.value)} className="block px-3 py-2 rounded-md border bg-white dark:bg-[#071021]" /></label><button type="button" onClick={()=>void load()} className="px-3 py-2 rounded-md bg-[var(--brand-accent)] text-white text-xs font-semibold">Refresh</button></div></div>
+    {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
+    {loading?<p className="text-sm text-slate-500">Loading daily records…</p>:records.length===0?<p className="p-6 rounded-xl border text-sm text-slate-500">No quiz submissions found for this date.</p>:<div className="overflow-x-auto border rounded-xl"><table className="w-full text-left text-xs"><thead className="bg-slate-50 dark:bg-slate-900"><tr>{['Student','Location','Submitted','Score','Result'].map(x=><th key={x} className="p-3 font-semibold">{x}</th>)}</tr></thead><tbody>{records.map(record=><tr key={record.id} className="border-t border-slate-100 dark:border-slate-800"><td className="p-3"><div className="font-semibold">{record.student.fullName}</div><div className="text-slate-500">{record.student.mobile} · {record.student.email}</div></td><td className="p-3">{record.student.province}<br/>{record.student.district}, {record.student.municipality}</td><td className="p-3 whitespace-nowrap">{record.dayKey}<br/>{new Date(record.submittedAt).toLocaleTimeString()}</td><td className="p-3 font-semibold tabular-nums">{record.score}/{record.total} ({record.accuracyPct}%)</td><td className="p-3"><button type="button" disabled={busyId===record.id} onClick={()=>void toggle(record)} className="px-3 py-2 rounded-md border font-semibold disabled:opacity-50">{busyId===record.id?'Saving…':record.publicationStatus==='published'?'Unpublish':'Publish result'}</button><div className="mt-1 text-[10px] text-slate-500">{record.publicationStatus==='published'?'Visible to this student':'Not visible to student'}</div></td></tr>)}</tbody></table></div>}
+  </div>;
+}
