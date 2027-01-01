@@ -20,6 +20,13 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
   try {
     if ((req.method || 'GET').toUpperCase() === 'GET') {
       const dayKey = getQueryParam(req, 'date');
+      const studentSnap = await db.collection('quiz_students').orderBy('updatedAt', 'desc').limit(200).get();
+      const registrations = studentSnap.docs.map((doc) => {
+        const raw = doc.data();
+        const updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : '';
+        const registrationDay = updatedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(updatedAt)) : '';
+        return { uid: doc.id, fullName: raw.fullName || '', mobile: raw.mobile || '', email: raw.email || '', province: raw.province || '', district: raw.district || '', municipality: raw.municipality || '', registeredAt: raw.createdAt || updatedAt, dayKey: registrationDay };
+      }).filter((student) => !(dayKey.length === 10 && dayKey[4] === '-' && dayKey[7] === '-') || student.dayKey === dayKey);
       const query = db.collection('quiz_attempts').orderBy('submittedAt', 'desc').limit(200);
       const snap = await query.get();
       const records = await Promise.all(snap.docs.map(async (doc) => {
@@ -29,7 +36,7 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
         const student = studentSnap.data() || {};
         return { id: doc.id, dayKey: raw.dayKey, submittedAt: raw.submittedAt, score: raw.score, total: raw.total, accuracyPct: raw.accuracyPct, publicationStatus: raw.publicationStatus || 'unpublished', publishedAt: raw.publishedAt || null, student: { fullName: student.fullName || 'Unknown', mobile: student.mobile || '', email: student.email || '', province: student.province || '', district: student.district || '', municipality: student.municipality || '' } };
       })).then((items) => items.filter((item) => Boolean(item) && (!(dayKey.length === 10 && dayKey[4] === '-' && dayKey[7] === '-') || (item as { dayKey?: string }).dayKey === dayKey)));
-      sendJson(res, 200, { ok: true, records, requestId }); return;
+      sendJson(res, 200, { ok: true, records, registrations, requestId }); return;
     }
     let body: Record<string, unknown>;
     try { body = await parseJsonBody(req, 4096); }
