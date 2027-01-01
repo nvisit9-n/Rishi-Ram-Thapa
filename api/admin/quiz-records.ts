@@ -20,8 +20,7 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
   try {
     if ((req.method || 'GET').toUpperCase() === 'GET') {
       const dayKey = getQueryParam(req, 'date');
-      let query = db.collection('quiz_attempts').orderBy('submittedAt', 'desc').limit(200);
-      if (/^\\d{4}-\\d{2}-\\d{2}$/.test(dayKey)) query = query.where('dayKey', '==', dayKey) as typeof query;
+      const query = db.collection('quiz_attempts').orderBy('submittedAt', 'desc').limit(200);
       const snap = await query.get();
       const records = await Promise.all(snap.docs.map(async (doc) => {
         const raw = doc.data();
@@ -29,7 +28,7 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
         const studentSnap = await db.collection('quiz_students').doc(String(raw.uid || '')).get();
         const student = studentSnap.data() || {};
         return { id: doc.id, dayKey: raw.dayKey, submittedAt: raw.submittedAt, score: raw.score, total: raw.total, accuracyPct: raw.accuracyPct, publicationStatus: raw.publicationStatus || 'unpublished', publishedAt: raw.publishedAt || null, student: { fullName: student.fullName || 'Unknown', mobile: student.mobile || '', email: student.email || '', province: student.province || '', district: student.district || '', municipality: student.municipality || '' } };
-      })).then((items) => items.filter(Boolean));
+      })).then((items) => items.filter((item) => Boolean(item) && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dayKey) || (item as { dayKey?: string }).dayKey === dayKey)));
       sendJson(res, 200, { ok: true, records, requestId }); return;
     }
     let body: Record<string, unknown>;
