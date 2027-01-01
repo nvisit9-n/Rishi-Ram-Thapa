@@ -417,13 +417,15 @@ export async function saveQuizStudentProfile(profile: Omit<QuizStudentProfile, '
 }
 
 
+export interface AdminQuizStudentRecord { uid: string; fullName: string; mobile: string; email: string; province: string; district: string; municipality: string; registeredAt: string; dayKey: string; }
+
 export interface AdminQuizRecord {
   id: string; dayKey: string; submittedAt: string; score: number; total: number;
   accuracyPct: number; publicationStatus: 'published' | 'unpublished';
   student: { fullName: string; mobile: string; email: string; province: string; district: string; municipality: string };
 }
 
-export async function fetchAdminQuizRecords(date = ''): Promise<{ ok: true; records: AdminQuizRecord[] } | ApiErrorResult> {
+export async function fetchAdminQuizRecords(date = ''): Promise<{ ok: true; records: AdminQuizRecord[]; registrations: AdminQuizStudentRecord[] } | ApiErrorResult> {
   if (!auth.currentUser) return { ok: false, status: 401, error: 'Owner authentication required.' };
   try {
     const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
@@ -432,7 +434,7 @@ export async function fetchAdminQuizRecords(date = ''): Promise<{ ok: true; reco
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true || !Array.isArray(data.records)) return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to load quiz records.' };
-    return { ok: true, records: data.records as AdminQuizRecord[] };
+    return { ok: true, records: data.records as AdminQuizRecord[], registrations: Array.isArray(data.registrations) ? data.registrations as AdminQuizStudentRecord[] : [] };
   } catch { return { ok: false, status: 0, error: 'Unable to reach quiz records service.' }; }
 }
 
