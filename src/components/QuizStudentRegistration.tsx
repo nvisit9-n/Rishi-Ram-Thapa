@@ -1,17 +1,23 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth } from '../firebase';
+import { onAuthStateChanged, signInWithPopup } from 'firebase/auth';
+import { ArrowRight, LockKeyhole, LogIn } from 'lucide-react';
+import { auth, googleProvider } from '../firebase';
 import { fetchQuizStudentProfile, saveQuizStudentProfile, QuizStudentProfile } from '../services/apiClient';
 
 export function QuizStudentRegistration({ onReady }: { onReady: (profile: QuizStudentProfile) => void }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({ fullName: auth.currentUser?.displayName || '', mobile: '', email: auth.currentUser?.email || '', province: '', district: '', municipality: '' });
+
   useEffect(() => {
     let active = true;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (!user) { setLoading(false); return; }
+      if (!user) {
+        setLoading(false);
+        return;
+      }
       setForm((prev) => ({
         ...prev,
         fullName: prev.fullName || user.displayName || '',
@@ -27,13 +33,63 @@ export function QuizStudentRegistration({ onReady }: { onReady: (profile: QuizSt
     });
     return () => { active = false; unsubscribe(); };
   }, [onReady]);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault(); setSaving(true); setError('');
-    try { const result = await saveQuizStudentProfile(form); if (result.ok) onReady(result.profile); else setError(result.error); }
-    finally { setSaving(false); }
+
+  const handleSignIn = async () => {
+    setSigningIn(true);
+    setError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+      setError(code === 'auth/popup-blocked'
+        ? 'Browser ले sign-in popup रोक्यो। Popup अनुमति दिएर फेरि प्रयास गर्नुहोस्।'
+        : code === 'auth/unauthorized-domain'
+          ? 'यो website Firebase Authentication को authorized domain मा छैन।'
+          : 'Google sign-in हुन सकेन। कृपया फेरि प्रयास गर्नुहोस्।');
+    } finally {
+      setSigningIn(false);
+    }
   };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const result = await saveQuizStudentProfile(form);
+      if (result.ok) onReady(result.profile);
+      else setError(result.error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading) return <p className="text-sm text-slate-500">Checking student registration…</p>;
-  if (!auth.currentUser) return <div className="p-6 border rounded-xl"><h2 className="font-bold">विद्यार्थी विवरण दर्ता</h2><p className="text-sm mt-2">MCQ अभ्यास गर्नुअघि वेबसाइटमा आफ्नो account बाट sign in गर्नुहोस्।</p></div>;
+
+  if (!auth.currentUser) return (
+    <section className="p-6 sm:p-8 bg-[var(--surface-soft)] dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-5" style={{ borderRadius: 'var(--radius-card)' }}>
+      <div className="flex items-start gap-3">
+        <div className="w-11 h-11 rounded-lg bg-[var(--brand-accent)]/10 text-[var(--brand-accent)] flex items-center justify-center shrink-0">
+          <LockKeyhole className="w-5 h-5" aria-hidden="true" />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold text-[var(--brand-primary)] dark:text-white">विद्यार्थी विवरण दर्ता</h2>
+          <p className="text-sm mt-1 text-[#64748B] dark:text-slate-300">MCQ अभ्यास गर्नुअघि आफ्नो Google account बाट sign in गर्नुहोस्। त्यसपछि नाम, मोबाइल नम्बर र ठेगाना दर्ता गर्न सक्नुहुन्छ।</p>
+        </div>
+      </div>
+      <button type="button" onClick={() => void handleSignIn()} disabled={signingIn} className="inline-flex w-full sm:w-auto items-center justify-center gap-2 px-5 py-3 min-h-[46px] rounded-md bg-[var(--brand-accent)] text-white text-sm font-semibold hover:opacity-95 disabled:opacity-60">
+        <LogIn className="w-4 h-4" aria-hidden="true" />
+        {signingIn ? 'Signing in…' : 'Continue with Google'}
+        {!signingIn && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
+      </button>
+      <p className="text-xs text-[#64748B] dark:text-slate-400">तपाईंको account MCQ नतिजा र दर्ता विवरण सुरक्षित राख्न प्रयोग हुन्छ। विवरण सार्वजनिक गरिने छैन।</p>
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      <p className="text-xs text-[#64748B] dark:text-slate-400">पहिले नै sign in गर्नुभएको छ? पेज refresh गरेर जारी राख्नुहोस्।</p>
+    </section>
+  );
+
   return <div className="p-6 sm:p-8 bg-[var(--surface-soft)] dark:bg-[#0B1933] border border-[#E8EDF4] dark:border-slate-800 space-y-5" style={{ borderRadius: 'var(--radius-card)' }}>
     <div><h2 className="text-xl font-bold text-[var(--brand-primary)] dark:text-white">विद्यार्थी विवरण दर्ता</h2><p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">MCQ अभ्यास सुरु गर्नुअघि आफ्नो विवरण भर्नुहोस्। तपाईंको विवरण सार्वजनिक गरिने छैन।</p></div>
     <form onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
