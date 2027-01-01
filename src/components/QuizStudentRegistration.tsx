@@ -43,11 +43,16 @@ export function QuizStudentRegistration({ onReady }: { onReady: (profile: QuizSt
       const code = typeof err === 'object' && err !== null && 'code' in err
         ? String((err as { code?: unknown }).code || '')
         : '';
-      setError(code === 'auth/popup-blocked'
-        ? 'Browser ले sign-in popup रोक्यो। Popup अनुमति दिएर फेरि प्रयास गर्नुहोस्।'
-        : code === 'auth/unauthorized-domain'
-          ? 'यो website Firebase Authentication को authorized domain मा छैन।'
-          : 'Google sign-in हुन सकेन। कृपया फेरि प्रयास गर्नुहोस्।');
+      const messages: Record<string, string> = {
+        'auth/popup-blocked': 'Browser ले sign-in popup रोक्यो। Address bar बाट popup अनुमति दिएर फेरि प्रयास गर्नुहोस्।',
+        'auth/popup-closed-by-user': 'Google sign-in popup बन्द भयो। फेरि Continue with Google थिच्नुहोस्।',
+        'auth/cancelled-popup-request': 'अर्को sign-in popup पहिले नै खुलिरहेको छ। केहीबेरपछि फेरि प्रयास गर्नुहोस्।',
+        'auth/unauthorized-domain': 'यो Preview domain Firebase Authentication को Authorized domains सूचीमा छैन। Firebase Console मा यो domain थप्नुपर्छ।',
+        'auth/operation-not-allowed': 'Firebase मा Google sign-in provider enable गरिएको छैन।',
+        'auth/network-request-failed': 'Network वा browser extension का कारण Google sign-in request रोकियो। Network जाँचेर फेरि प्रयास गर्नुहोस्।',
+        'auth/too-many-requests': 'धेरै पटक प्रयास भएकाले अस्थायी रोक लगाइएको छ। केहीबेरपछि फेरि प्रयास गर्नुहोस्।',
+      };
+      setError(messages[code] || `Google sign-in असफल भयो (${code || 'unknown-error'}). Browser Console मा Firebase error code हेर्नुहोस्।`);
     } finally {
       setSigningIn(false);
     }
