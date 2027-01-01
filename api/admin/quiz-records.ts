@@ -25,10 +25,11 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
       const snap = await query.get();
       const records = await Promise.all(snap.docs.map(async (doc) => {
         const raw = doc.data();
+        if (raw.complete !== true) return null;
         const studentSnap = await db.collection('quiz_students').doc(String(raw.uid || '')).get();
         const student = studentSnap.data() || {};
         return { id: doc.id, dayKey: raw.dayKey, submittedAt: raw.submittedAt, score: raw.score, total: raw.total, accuracyPct: raw.accuracyPct, publicationStatus: raw.publicationStatus || 'unpublished', publishedAt: raw.publishedAt || null, student: { fullName: student.fullName || 'Unknown', mobile: student.mobile || '', email: student.email || '', province: student.province || '', district: student.district || '', municipality: student.municipality || '' } };
-      }));
+      })).then((items) => items.filter(Boolean));
       sendJson(res, 200, { ok: true, records, requestId }); return;
     }
     let body: Record<string, unknown>;
@@ -39,7 +40,7 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
     if (!/^[A-Za-z0-9_-]{10,160}$/.test(recordId)) { sendJson(res, 400, { ok: false, error: 'A valid record ID is required.', requestId }); return; }
     const ref = db.collection('quiz_attempts').doc(recordId);
     const snap = await ref.get();
-    if (!snap.exists) { sendJson(res, 404, { ok: false, error: 'Quiz record not found.', requestId }); return; }
+    if (!snap.exists || snap.data()?.complete !== true) { sendJson(res, 404, { ok: false, error: 'Completed quiz record not found.', requestId }); return; }
     await ref.update({ publicationStatus: publish ? 'published' : 'unpublished', publishedAt: publish ? FieldValue.serverTimestamp() : null, publishedBy: owner.identity.uid, publicationUpdatedAt: FieldValue.serverTimestamp() });
     await db.collection('admin_audit_logs').add({ action: publish ? 'quiz_result_published' : 'quiz_result_unpublished', target: recordId, actorUid: owner.identity.uid, actorEmail: owner.identity.email, source: 'server', createdAt: FieldValue.serverTimestamp(), createdAtIso: new Date().toISOString(), correlationId: requestId, status: 'PASS' });
     sendJson(res, 200, { ok: true, recordId, publicationStatus: publish ? 'published' : 'unpublished', requestId });
