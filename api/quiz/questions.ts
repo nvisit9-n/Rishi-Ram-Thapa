@@ -1,4 +1,4 @@
-import { getAdminFirestore } from '../_lib/firebaseAdmin.js';
+import { classifyFirestoreError, getAdminFirestore } from '../_lib/firebaseAdmin.js';
 import {
   getCorrelationId,
   getQueryParam,
@@ -83,9 +83,12 @@ export default async function handler(
       requestId,
     });
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'quiz_questions_fetch_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 500, {
       ok: false,

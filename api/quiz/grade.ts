@@ -1,6 +1,9 @@
 import type { IncomingMessage } from 'node:http';
-import { verifyOptionalAppCheck } from '../_lib/auth.js';
-import { getAdminFirestore } from '../_lib/firebaseAdmin.js';
+import {
+  verifyAuthenticatedUserRequest,
+  verifyOptionalAppCheck,
+} from '../_lib/auth.js';
+import { classifyFirestoreError, getAdminFirestore } from '../_lib/firebaseAdmin.js';
 import {
   BodyParseError,
   extractClientIp,
@@ -34,6 +37,16 @@ export default async function handler(
     return;
   }
 
+  const authResult = await verifyAuthenticatedUserRequest(req);
+  if (!authResult.ok || !authResult.identity) {
+    sendJson(res, authResult.statusCode || 401, {
+      ok: false,
+      error: authResult.error || 'Authentication required.',
+      requestId,
+    });
+    return;
+  }
+
   const db = getAdminFirestore();
   if (!db) {
     sendJson(res, 503, {
@@ -42,6 +55,29 @@ export default async function handler(
       code: 'SERVER_CONFIG_UNAVAILABLE',
       requestId,
     });
+    return;
+  }
+
+  // A completed student profile is mandatory before any answer key is read.
+  try {
+    const studentSnap = await db.collection('quiz_students').doc(authResult.identity.uid).get();
+    const student = studentSnap.data() as Record<string, unknown> | undefined;
+    if (!studentSnap.exists || student?.profileComplete !== true) {
+      sendJson(res, 403, {
+        ok: false,
+        error: 'Please complete your student details before attempting MCQs.',
+        code: 'STUDENT_PROFILE_REQUIRED',
+        requestId,
+      });
+      return;
+    }
+  } catch (err) {
+    const diag = classifyFirestoreError(err);
+    logServerEvent('error', 'quiz_student_profile_check_failed', {
+      requestId, errorCode: diag.errorCode, errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
+    });
+    sendJson(res, 503, { ok: false, error: 'Unable to verify student registration.', requestId });
     return;
   }
 
@@ -60,7 +96,7 @@ export default async function handler(
   const limiter = createFirestoreRateLimitStore(db);
 
   try {
-    const [minuteLimit, hourlyLimit] = await Promise.all([
+    const [minuteLimit, hourlyLimit, uidMinuteLimit, uidHourlyLimit] = await Promise.all([
       limiter.consume(
         buildRateLimitKey(QUIZ_GRADE_RATE_LIMIT_POLICIES.ipMinute.scope, ip),
         QUIZ_GRADE_RATE_LIMIT_POLICIES.ipMinute,
@@ -71,10 +107,30 @@ export default async function handler(
         QUIZ_GRADE_RATE_LIMIT_POLICIES.ipHourly,
         nowMs
       ),
+      limiter.consume(
+        buildRateLimitKey(QUIZ_GRADE_RATE_LIMIT_POLICIES.uidMinute.scope, authResult.identity.uid),
+        QUIZ_GRADE_RATE_LIMIT_POLICIES.uidMinute,
+        nowMs
+      ),
+      limiter.consume(
+        buildRateLimitKey(QUIZ_GRADE_RATE_LIMIT_POLICIES.uidHourly.scope, authResult.identity.uid),
+        QUIZ_GRADE_RATE_LIMIT_POLICIES.uidHourly,
+        nowMs
+      ),
     ]);
 
-    if (!minuteLimit.allowed || !hourlyLimit.allowed) {
-      const retryAfter = Math.max(minuteLimit.retryAfterSeconds, hourlyLimit.retryAfterSeconds);
+    if (
+      !minuteLimit.allowed ||
+      !hourlyLimit.allowed ||
+      !uidMinuteLimit.allowed ||
+      !uidHourlyLimit.allowed
+    ) {
+      const retryAfter = Math.max(
+        minuteLimit.retryAfterSeconds,
+        hourlyLimit.retryAfterSeconds,
+        uidMinuteLimit.retryAfterSeconds,
+        uidHourlyLimit.retryAfterSeconds
+      );
       res.setHeader('Retry-After', String(retryAfter));
       sendJson(res, 429, {
         ok: false,
@@ -85,9 +141,12 @@ export default async function handler(
       return;
     }
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'quiz_grade_ratelimit_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 503, {
       ok: false,
@@ -107,6 +166,17 @@ export default async function handler(
       error: err instanceof BodyParseError ? err.message : 'Invalid request payload.',
       requestId,
     });
+    return;
+  }
+
+  const attemptId = typeof body.attemptId === 'string' && /^[a-f0-9-]{36}$/i.test(body.attemptId)
+    ? body.attemptId
+    : '';
+  const attemptTotal = typeof body.attemptTotal === 'number' && Number.isInteger(body.attemptTotal)
+    ? Math.min(100, Math.max(1, body.attemptTotal))
+    : 0;
+  if (!attemptId || !attemptTotal) {
+    sendJson(res, 400, { ok: false, error: 'A valid quiz session is required.', requestId });
     return;
   }
 
@@ -181,15 +251,60 @@ export default async function handler(
       return;
     }
 
+    // Accumulate per-question grading into one immutable daily quiz attempt.
+    const submittedAt = new Date();
+    const dayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kathmandu', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(submittedAt);
+    const attemptRef = db.collection('quiz_attempts').doc(`${authResult.identity.uid}_${attemptId}`);
+    const currentResults = graded.summary.results.map((item) => ({
+      questionId: item.questionId,
+      selectedIndex: item.selectedIndex,
+      correct: item.correct,
+    }));
+    const attemptSummary = await db.runTransaction(async (transaction) => {
+      const existingSnap = await transaction.get(attemptRef);
+      const existing = existingSnap.exists ? (existingSnap.data() as Record<string, unknown>) : {};
+      const existingResults = existing.resultsByQuestion && typeof existing.resultsByQuestion === 'object'
+        ? existing.resultsByQuestion as Record<string, { correct?: boolean; questionId?: string; selectedIndex?: number }>
+        : {};
+      const nextResults = { ...existingResults };
+      for (const item of currentResults) nextResults[item.questionId] = item;
+      const entries = Object.values(nextResults);
+      const score = entries.filter((item) => item.correct === true).length;
+      const total = entries.length;
+      const complete = total >= attemptTotal;
+      const record = {
+        uid: authResult.identity!.uid,
+        dayKey: existing.dayKey || dayKey,
+        submittedAt: existing.submittedAt || submittedAt.toISOString(),
+        updatedAt: submittedAt.toISOString(),
+        resultsByQuestion: nextResults,
+        score,
+        total,
+        expectedTotal: attemptTotal,
+        accuracyPct: total ? Math.round((score / total) * 100) : 0,
+        complete,
+        publicationStatus: complete ? (existing.publicationStatus || 'unpublished') : 'unpublished',
+        publishedAt: complete ? (existing.publishedAt || null) : null,
+      };
+      transaction.set(attemptRef, record, { merge: true });
+      return { score, total, accuracyPct: record.accuracyPct, complete };
+    });
+
     sendJson(res, 200, {
       ok: true,
       ...graded.summary,
+      attempt: attemptSummary,
       requestId,
     });
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'quiz_grade_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 500, {
       ok: false,

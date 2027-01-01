@@ -2,9 +2,9 @@ name: Quality and Security Gates
 
 on:
   pull_request:
-    branches: [main, new-branch]
+    branches: [main, new-branch, security-hardening-audit]
   push:
-    branches: [new-branch, security-hardening-audit]
+    branches: [new-branch, security-hardening-audit, security-hardening-quiz-auth-mfa]
   workflow_dispatch:
 
 permissions:

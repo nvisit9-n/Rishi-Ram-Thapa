@@ -1,5 +1,6 @@
-import { verifyOwnerRequest } from '../_lib/auth.js';
+import { verifyOptionalAppCheck, verifyOwnerRequest } from '../_lib/auth.js';
 import {
+  classifyFirestoreError,
   getAdminFirestore,
   getServerFirebaseConfigStatus,
 } from '../_lib/firebaseAdmin.js';
@@ -34,6 +35,16 @@ export default async function handler(
     return;
   }
 
+  const appCheck = await verifyOptionalAppCheck(req);
+  if (!appCheck.ok) {
+    sendJson(res, 403, {
+      ok: false,
+      error: appCheck.error || 'Request verification failed.',
+      requestId,
+    });
+    return;
+  }
+
   const db = getAdminFirestore();
   if (!db) {
     sendJson(res, 503, {
@@ -58,7 +69,12 @@ export default async function handler(
       ok: true,
       serverConfigured: configStatus.configured,
       credentialSource: configStatus.credentialSource,
+      credentialIssue: configStatus.credentialIssue,
+      projectMismatch: configStatus.projectMismatch,
       databaseId: configStatus.databaseId,
+      databaseIdValid: configStatus.databaseIdValid,
+      databaseMode: configStatus.databaseMode,
+      appCheckVerified: appCheck.verified,
       ownerUidConfigured: configStatus.ownerUidConfigured,
       ownerEmailConfigured: configStatus.ownerEmailConfigured,
       appCheckEnforceApi: configStatus.appCheckEnforceApi,
@@ -73,9 +89,12 @@ export default async function handler(
       requestId,
     });
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'admin_security_status_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 500, {
       ok: false,

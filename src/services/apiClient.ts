@@ -62,6 +62,8 @@ export interface ServerSecurityStatusResponse {
 
 async function buildApiHeaders(options: {
   includeAuth?: boolean;
+  /** Force-refresh Firebase ID tokens for owner-only endpoints before sending them. */
+  forceRefreshAuth?: boolean;
   includeAppCheck?: boolean;
   hasJsonBody?: boolean;
 }): Promise<Record<string, string>> {
@@ -70,7 +72,7 @@ async function buildApiHeaders(options: {
     headers['Content-Type'] = 'application/json';
   }
   if (options.includeAuth && auth.currentUser) {
-    const idToken = await auth.currentUser.getIdToken();
+    const idToken = await auth.currentUser.getIdToken(options.forceRefreshAuth ?? false);
     if (idToken) {
       headers.Authorization = `Bearer ${idToken}`;
     }
@@ -131,13 +133,19 @@ export async function fetchPublicQuizQuestions(): Promise<
 }
 
 export async function gradeQuizAnswersOnServer(
-  answers: { questionId: string; selectedIndex: number }[]
+  answers: { questionId: string; selectedIndex: number }[],
+  attemptId: string,
+  attemptTotal: number
 ): Promise<ServerQuizGradeResponse | ApiErrorResult> {
   try {
     const res = await fetch('/api/quiz/grade', {
       method: 'POST',
-      headers: await buildApiHeaders({ hasJsonBody: true, includeAppCheck: true }),
-      body: JSON.stringify({ answers }),
+      headers: await buildApiHeaders({
+        hasJsonBody: true,
+        includeAuth: true,
+        includeAppCheck: true,
+      }),
+      body: JSON.stringify({ answers, attemptId, attemptTotal }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true || !Array.isArray(data.results)) {
@@ -242,6 +250,7 @@ export async function postServerAuditEvent(
       method: 'POST',
       headers: await buildApiHeaders({
         includeAuth: true,
+        forceRefreshAuth: true,
         includeAppCheck: true,
         hasJsonBody: true,
       }),
@@ -262,7 +271,7 @@ export async function fetchServerAuditLogs(
   try {
     const res = await fetch(`/api/admin/audit?limit=${encodeURIComponent(String(limit))}`, {
       method: 'GET',
-      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true || !Array.isArray(data.entries)) {
@@ -298,7 +307,7 @@ export async function fetchServerSecurityStatus(): Promise<
   try {
     const res = await fetch('/api/admin/security-status', {
       method: 'GET',
-      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true) {
@@ -331,7 +340,7 @@ export async function seedStarterMcqsOnServer(): Promise<
   try {
     const res = await fetch('/api/admin/seed-mcqs', {
       method: 'POST',
-      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
     });
     const data = await safeParseJson(res);
     if (!res.ok || data.ok !== true) {
@@ -358,3 +367,102 @@ export async function seedStarterMcqsOnServer(): Promise<
   }
 }
 
+
+
+export interface QuizStudentProfile {
+  fullName: string;
+  mobile: string;
+  email: string;
+  province: string;
+  district: string;
+  municipality: string;
+  profileComplete: boolean;
+}
+
+export async function fetchQuizStudentProfile(): Promise<
+  { ok: true; profile: QuizStudentProfile | null } | ApiErrorResult
+> {
+  try {
+    const res = await fetch('/api/quiz/student', {
+      method: 'GET',
+      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true) {
+      return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to load student profile.' };
+    }
+    return { ok: true, profile: data.profile as QuizStudentProfile | null };
+  } catch {
+    return { ok: false, status: 0, error: 'Unable to reach student registration service.' };
+  }
+}
+
+export async function saveQuizStudentProfile(profile: Omit<QuizStudentProfile, 'profileComplete'>): Promise<
+  { ok: true; profile: QuizStudentProfile } | ApiErrorResult
+> {
+  try {
+    const res = await fetch('/api/quiz/student', {
+      method: 'POST',
+      headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true, hasJsonBody: true }),
+      body: JSON.stringify(profile),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true || !data.profile) {
+      return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to save student details.' };
+    }
+    return { ok: true, profile: data.profile as QuizStudentProfile };
+  } catch {
+    return { ok: false, status: 0, error: 'Unable to reach student registration service.' };
+  }
+}
+
+
+export interface AdminQuizStudentRecord { uid: string; fullName: string; mobile: string; email: string; province: string; district: string; municipality: string; registeredAt: string; dayKey: string; }
+
+export interface AdminQuizRecord {
+  id: string; dayKey: string; submittedAt: string; score: number; total: number;
+  accuracyPct: number; publicationStatus: 'published' | 'unpublished';
+  student: { fullName: string; mobile: string; email: string; province: string; district: string; municipality: string };
+}
+
+export async function fetchAdminQuizRecords(date = ''): Promise<{ ok: true; records: AdminQuizRecord[]; registrations: AdminQuizStudentRecord[] } | ApiErrorResult> {
+  if (!auth.currentUser) return { ok: false, status: 401, error: 'Owner authentication required.' };
+  try {
+    const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
+    const res = await fetch(`/api/admin/quiz-records${suffix}`, {
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true || !Array.isArray(data.records)) return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to load quiz records.' };
+    return { ok: true, records: data.records as AdminQuizRecord[], registrations: Array.isArray(data.registrations) ? data.registrations as AdminQuizStudentRecord[] : [] };
+  } catch { return { ok: false, status: 0, error: 'Unable to reach quiz records service.' }; }
+}
+
+export async function setQuizRecordPublished(recordId: string, publish: boolean): Promise<{ ok: true } | ApiErrorResult> {
+  if (!auth.currentUser) return { ok: false, status: 401, error: 'Owner authentication required.' };
+  try {
+    const res = await fetch('/api/admin/quiz-records', {
+      method: 'POST',
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true, hasJsonBody: true }),
+      body: JSON.stringify({ recordId, publish }),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true) return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to update result publication.' };
+    return { ok: true };
+  } catch { return { ok: false, status: 0, error: 'Unable to reach quiz records service.' }; }
+}
+
+
+export interface PublishedQuizResult {
+  id: string; dayKey: string; submittedAt: string; score: number; total: number;
+  accuracyPct: number; publishedAt: string | null;
+}
+
+export async function fetchQuizPublishedResults(): Promise<{ ok: true; results: PublishedQuizResult[] } | ApiErrorResult> {
+  try {
+    const res = await fetch('/api/quiz/results', { headers: await buildApiHeaders({ includeAuth: true, includeAppCheck: true }) });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true || !Array.isArray(data.results)) return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to load published results.' };
+    return { ok: true, results: data.results as PublishedQuizResult[] };
+  } catch { return { ok: false, status: 0, error: 'Unable to reach published results service.' }; }
+}

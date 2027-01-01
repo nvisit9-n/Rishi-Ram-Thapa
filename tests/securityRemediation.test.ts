@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
 import { DEFAULT_PUBLIC_MCQS, toPublicMcqQuestion } from '../src/data/knowledgeDefaults';
 import { DEFAULT_MCQS } from '../api/_lib/starterMcqs';
@@ -12,15 +15,26 @@ import {
   buildRateLimitKey,
   evaluateRateLimitWindow,
   CONTACT_RATE_LIMIT_POLICIES,
+  QUIZ_GRADE_RATE_LIMIT_POLICIES,
   type RateLimitRecord,
 } from '../api/_lib/rateLimit';
 import {
   sanitizeAuditMetadata,
   validateClientAuditPayload,
 } from '../api/_lib/auditLog';
-import { isDecodedTokenOwner } from '../api/_lib/auth';
 import {
+  classifyTokenVerificationError,
+  extractBearerToken,
+  getSupportedSecondFactorClaim,
+  inspectBearerAudienceMatch,
+  isDecodedTokenNonAnonymous,
+  isDecodedTokenOwner,
+} from '../api/_lib/auth';
+import {
+  classifyFirestoreError,
   getAdminApp,
+  getAdminFirestore,
+  getServerDatabaseIdStatus,
   getServerFirebaseConfigStatus,
 } from '../api/_lib/firebaseAdmin';
 import {
@@ -454,6 +468,38 @@ async function run(): Promise<void> {
     );
   });
 
+  await test('Admin MFA accepts only TOTP second-factor claims', () => {
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'phone' }) === null, 'phone MFA rejected for owner/admin access');
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'totp' }) === 'totp', 'TOTP MFA accepted');
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'password' }) === null, 'primary factor is not MFA');
+    assert(getSupportedSecondFactorClaim({ sign_in_second_factor: 'sms' }) === null, 'unsupported factor rejected');
+    assert(getSupportedSecondFactorClaim({}) === null, 'missing MFA claim rejected');
+    assert(getSupportedSecondFactorClaim(null) === null, 'missing Firebase claim object rejected');
+  });
+
+  await test('Quiz identity accepts authenticated providers and rejects anonymous or malformed tokens', () => {
+    assert(
+      isDecodedTokenNonAnonymous({ uid: 'student-1', firebase: { sign_in_provider: 'password' } }),
+      'password account accepted'
+    );
+    assert(
+      isDecodedTokenNonAnonymous({ uid: 'student-2', firebase: { sign_in_provider: 'google.com' } }),
+      'federated account accepted'
+    );
+    assert(
+      !isDecodedTokenNonAnonymous({ uid: 'anonymous-1', firebase: { sign_in_provider: 'anonymous' } }),
+      'anonymous account rejected'
+    );
+    assert(
+      !isDecodedTokenNonAnonymous({ uid: 'missing-provider', firebase: {} }),
+      'missing sign-in provider rejected'
+    );
+    assert(
+      !isDecodedTokenNonAnonymous({ uid: '', firebase: { sign_in_provider: 'password' } }),
+      'missing UID rejected'
+    );
+  });
+
   await test('HTTP CORS allowlist and safe JSON parser reject untrusted origins and prototype pollution', () => {
     assert(isOriginAllowed('https://www.rishiramthapa.com.np'), 'production origin allowed');
     assert(isOriginAllowed('https://rishi-ram-thapa-abc123.vercel.app'), 'scoped vercel preview allowed');
@@ -665,6 +711,21 @@ async function run(): Promise<void> {
     );
   });
 
+  await test('Quiz grading rejects missing authentication before accessing answer storage', async () => {
+    const mock = createMockRes();
+    await quizGradeHandler(
+      {
+        method: 'POST',
+        headers: { origin: 'https://www.rishiramthapa.com.np' },
+        body: { answers: [{ questionId: 'sample-question', selectedIndex: 0 }] },
+      },
+      mock.res
+    );
+    assert(mock.getStatus() === 401, 'missing bearer token rejected with 401');
+    assert(mock.getBody().ok === false, 'unauthenticated response never contains grading results');
+    assert(!Array.isArray(mock.getBody().results), 'answer key results are not returned to anonymous callers');
+  });
+
   await test('Quiz API endpoints enforce CORS, HTTP methods, and fail-closed 503', async () => {
     const cases = [
       { name: 'questions bad origin', fn: quizQuestionsHandler, method: 'GET', origin: 'https://evil.example.com', expected: 403 },
@@ -672,7 +733,7 @@ async function run(): Promise<void> {
       { name: 'questions unconfigured', fn: quizQuestionsHandler, method: 'GET', origin: 'https://www.rishiramthapa.com.np', expected: 503 },
       { name: 'grade bad origin', fn: quizGradeHandler, method: 'POST', origin: 'https://evil.example.com', expected: 403 },
       { name: 'grade GET', fn: quizGradeHandler, method: 'GET', origin: 'https://www.rishiramthapa.com.np', expected: 405 },
-      { name: 'grade unconfigured', fn: quizGradeHandler, method: 'POST', origin: 'https://www.rishiramthapa.com.np', expected: 503 },
+      { name: 'grade requires authentication before config lookup', fn: quizGradeHandler, method: 'POST', origin: 'https://www.rishiramthapa.com.np', expected: 401 },
     ];
     for (const c of cases) {
       const mock = createMockRes();
@@ -816,6 +877,179 @@ async function run(): Promise<void> {
         assert(first !== null, 'valid credentials initialize Firebase Admin');
         assert(first === second, 'subsequent calls reuse the initialized app');
       }
+    );
+  });
+
+  await test('extractBearerToken rejects whitespace/non-JWT garbage and accepts valid 3-segment JWT', () => {
+    const validJwt = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJyaXNoaS1wb3J0Zm9saW8tc3RhZ2luZyJ9.c2lnbmF0dXJlMTIzNDU2Nzg';
+    assert(
+      extractBearerToken({ headers: { authorization: `Bearer ${validJwt}` } }) === validJwt,
+      'valid 3-segment base64url JWT accepted'
+    );
+    assert(
+      extractBearerToken({ headers: { authorization: `Bearer ${validJwt} extra` } }) === '',
+      'trailing whitespace/extra token rejected'
+    );
+    assert(
+      extractBearerToken({ headers: { authorization: 'Bearer not-a-jwt-token-at-all-123456' } }) === '',
+      'non-JWT bearer string rejected before verifyIdToken'
+    );
+    assert(
+      extractBearerToken({ headers: { authorization: `Basic ${validJwt}` } }) === '',
+      'non-Bearer scheme rejected'
+    );
+  });
+
+  await test('classifyTokenVerificationError & inspectBearerAudienceMatch diagnose auth/argument-error safely', () => {
+    const audErr = {
+      code: 'auth/argument-error',
+      name: 'FirebaseAuthError',
+      message: 'Firebase ID token has incorrect "aud" (audience) claim. Expected "proj-a" but got "proj-b".',
+    };
+    const audDiag = classifyTokenVerificationError(audErr);
+    assert(audDiag.failureCategory === 'project_audience_mismatch', 'detects aud mismatch');
+    assert(!JSON.stringify(audDiag).includes('proj-a') && !JSON.stringify(audDiag).includes('proj-b'), 'never leaks project IDs');
+
+    const issDiag = classifyTokenVerificationError({
+      code: 'auth/argument-error',
+      message: 'Firebase ID token has incorrect "iss" (issuer) claim.',
+    });
+    assert(issDiag.failureCategory === 'project_issuer_mismatch', 'detects iss mismatch');
+
+    const kidDiag = classifyTokenVerificationError({
+      code: 'auth/argument-error',
+      message: 'Firebase ID token has no "kid" claim.',
+    });
+    assert(kidDiag.failureCategory === 'wrong_token_type_or_missing_kid', 'detects missing kid/custom token');
+
+    const revokedDiag = classifyTokenVerificationError({ code: 'auth/id-token-revoked' });
+    assert(revokedDiag.failureCategory === 'token_revoked', 'detects revoked token');
+
+    const expiredDiag = classifyTokenVerificationError({ code: 'auth/id-token-expired' });
+    assert(expiredDiag.failureCategory === 'token_expired', 'detects expired token');
+
+    const h = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k1' })).toString('base64url');
+    const pMatch = Buffer.from(JSON.stringify({ aud: 'rishi-portfolio-staging' })).toString('base64url');
+    assert(
+      inspectBearerAudienceMatch(`${h}.${pMatch}.sig12345678`, 'rishi-portfolio-staging') === 'match',
+      'audience match detected'
+    );
+    assert(
+      inspectBearerAudienceMatch(`${h}.${pMatch}.sig12345678`, 'plasma-tribute-kf6jr') === 'mismatch',
+      'audience mismatch detected without leaking claim value'
+    );
+    assert(
+      inspectBearerAudienceMatch('garbage-token', 'rishi-portfolio-staging') === 'malformed',
+      'malformed token reported safely'
+    );
+  });
+
+  await test('Database ID validation rejects bare "default" and classifyFirestoreError diagnoses 5 NOT_FOUND', () => {
+    const prevDb = process.env.FIREBASE_DATABASE_ID;
+    try {
+      delete process.env.FIREBASE_DATABASE_ID;
+      assert(getServerDatabaseIdStatus().valid === true && getServerDatabaseIdStatus().mode === 'default', 'unset DB resolves to (default)');
+
+      process.env.FIREBASE_DATABASE_ID = '(default)';
+      assert(getServerDatabaseIdStatus().valid === true && getServerDatabaseIdStatus().mode === 'default', '(default) valid');
+
+      process.env.FIREBASE_DATABASE_ID = 'default';
+      assert(getServerDatabaseIdStatus().valid === false && getServerDatabaseIdStatus().mode === 'invalid', 'bare "default" rejected');
+      assert(getServerFirebaseConfigStatus().databaseIdValid === false, 'reports databaseIdValid=false even when credentials missing');
+
+      withFirebaseCredentialEnv(
+        { FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(account) },
+        () => {
+          process.env.FIREBASE_DATABASE_ID = 'default';
+          const status = getServerFirebaseConfigStatus();
+          assert(status.credentialIssue === 'invalid_database_id', 'reports invalid_database_id issue when credentials valid');
+          assert(status.configured === false && status.databaseIdValid === false, 'marks server config unconfigured on invalid DB ID');
+          assert(getAdminFirestore() === null, 'getAdminFirestore fails closed on invalid database ID');
+        }
+      );
+
+      process.env.FIREBASE_DATABASE_ID = 'abc';
+      assert(getServerDatabaseIdStatus().valid === false, '3-character database ID rejected');
+
+      process.env.FIREBASE_DATABASE_ID = 'abcd';
+      assert(getServerDatabaseIdStatus().valid === true, '4-character database ID accepted');
+
+      process.env.FIREBASE_DATABASE_ID = 'a' + 'b'.repeat(61) + '1';
+      assert(getServerDatabaseIdStatus().valid === true, '63-character database ID accepted');
+
+      process.env.FIREBASE_DATABASE_ID = 'a' + 'b'.repeat(62) + '1';
+      assert(getServerDatabaseIdStatus().valid === false, '64-character database ID rejected');
+
+      process.env.FIREBASE_DATABASE_ID = 'staging-db-01';
+      assert(getServerDatabaseIdStatus().valid === true && getServerDatabaseIdStatus().mode === 'named', 'valid named DB accepted');
+
+      const notFound = classifyFirestoreError({ code: 5, message: '5 NOT_FOUND: Database projects/secret/databases/x does not exist' });
+      assert(notFound.errorCategory === 'database_not_found', 'classifies gRPC 5 NOT_FOUND');
+      assert(!JSON.stringify(notFound).includes('secret'), 'never leaks project path in Firestore diagnostics');
+
+      assert(classifyFirestoreError({ code: 7 }).errorCategory === 'permission_denied', 'classifies 7 PERMISSION_DENIED');
+      assert(classifyFirestoreError({ code: 16 }).errorCategory === 'unauthenticated', 'classifies 16 UNAUTHENTICATED');
+      assert(classifyFirestoreError({ code: 14 }).errorCategory === 'unavailable', 'classifies 14 UNAVAILABLE');
+      assert(classifyFirestoreError({ code: 8 }).errorCategory === 'resource_exhausted', 'classifies 8 RESOURCE_EXHAUSTED');
+      assert(classifyFirestoreError({ code: 'secret/path' }).errorCode === 'unknown', 'rejects arbitrary error-code strings');
+      assert(classifyFirestoreError({ code: 99 }).errorCode === 'unknown', 'rejects out-of-range gRPC codes');
+      assert(classifyFirestoreError({ code: 5.5 }).errorCode === 'unknown', 'rejects fractional gRPC codes');
+    } finally {
+      if (prevDb === undefined) delete process.env.FIREBASE_DATABASE_ID;
+      else process.env.FIREBASE_DATABASE_ID = prevDb;
+    }
+  });
+
+  await test('Quiz grading defines both IP and per-UID rate-limit policies', () => {
+    assert(QUIZ_GRADE_RATE_LIMIT_POLICIES.ipMinute.maxRequests > 0, 'IP minute limit set');
+    assert(QUIZ_GRADE_RATE_LIMIT_POLICIES.ipHourly.maxRequests > 0, 'IP hourly limit set');
+    assert(QUIZ_GRADE_RATE_LIMIT_POLICIES.uidMinute.maxRequests > 0, 'UID minute limit set');
+    assert(QUIZ_GRADE_RATE_LIMIT_POLICIES.uidHourly.maxRequests > 0, 'UID hourly limit set');
+    assert(
+      QUIZ_GRADE_RATE_LIMIT_POLICIES.uidMinute.scope !== QUIZ_GRADE_RATE_LIMIT_POLICIES.ipMinute.scope,
+      'UID and IP scopes are distinct'
+    );
+  });
+
+  await test('firebase-admin & jwks-rsa load under CJS without require(esm) and api/tsconfig typeRoots resolves @types/node', () => {
+    const probe = `
+      const crypto = require('node:crypto');
+      require('firebase-admin/app');
+      require('firebase-admin/auth');
+      require('firebase-admin/firestore');
+      require('firebase-admin/app-check');
+      const jwksRsa = require('jwks-rsa');
+      const { retrieveSigningKeys } = require('jwks-rsa/src/utils.js');
+      const jose = require(require.resolve('jose', { paths: [require.resolve('jwks-rsa')] }));
+      if (typeof jwksRsa !== 'function') throw new Error('jwks-rsa export invalid');
+      (async () => {
+        const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+        const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+        const keys = await retrieveSigningKeys([
+          { ...rsa.publicKey.export({ format: 'jwk' }), kid: 'rsa-test', use: 'sig', alg: 'RS256' },
+          { ...ec.publicKey.export({ format: 'jwk' }), kid: 'ec-test', use: 'sig', alg: 'ES256' },
+        ]);
+        if (keys.length !== 2 || !keys.every((k) => k.getPublicKey().includes('BEGIN PUBLIC KEY'))) {
+          throw new Error('retrieveSigningKeys failed to export PEM keys');
+        }
+        const h = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'rsa-test' })).toString('base64url');
+        const p = Buffer.from(JSON.stringify({ sub: 'u1' })).toString('base64url');
+        const decoded = jose.decodeJwt(h + '.' + p + '.sig');
+        if (decoded.sub !== 'u1') throw new Error('decodeJwt failed');
+      })().catch((e) => { console.error(e); process.exit(1); });
+    `;
+    execFileSync(process.execPath, ['--no-experimental-require-module', '-e', probe], {
+      cwd: process.cwd(),
+      stdio: 'pipe',
+    });
+
+    const apiTsconfig = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'api/tsconfig.json'), 'utf8')
+    );
+    const roots = apiTsconfig.compilerOptions?.typeRoots || [];
+    assert(
+      roots.some((r) => fs.existsSync(path.resolve(process.cwd(), 'api', r, 'node/package.json'))),
+      'api/tsconfig.json typeRoots resolves @types/node'
     );
   });
 

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { verifyOptionalAppCheck } from './_lib/auth.js';
-import { getAdminFirestore } from './_lib/firebaseAdmin.js';
+import { classifyFirestoreError, getAdminFirestore } from './_lib/firebaseAdmin.js';
 import {
   BodyParseError,
   extractClientIp,
@@ -192,9 +192,12 @@ export default async function handler(
       return;
     }
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'contact_ratelimit_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 503, {
       ok: false,
@@ -267,9 +270,12 @@ export default async function handler(
       requestId,
     });
   } catch (err) {
+    const diag = classifyFirestoreError(err);
     logServerEvent('error', 'contact_message_write_failed', {
       requestId,
-      message: err instanceof Error ? err.message.slice(0, 120) : 'unknown',
+      errorCode: diag.errorCode,
+      errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
     });
     sendJson(res, 500, {
       ok: false,

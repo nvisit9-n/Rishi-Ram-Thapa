@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
-import { User, onAuthStateChanged, signOut } from 'firebase/auth';
+import { User, onIdTokenChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { ArrowLeft } from 'lucide-react';
 import {
@@ -31,6 +31,7 @@ import {
   auth,
   db,
   reportSnapshotListenerError,
+  hasVerifiedMfaSignIn,
   verifyOwnerAccessStatus,
 } from './firebase';
 import {
@@ -372,11 +373,24 @@ export default function App() {
   // Listen to Firebase Auth state and enforce server-verified owner permissions
   useEffect(() => {
     let active = true;
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onIdTokenChanged(auth, async (user) => {
       const seq = ++authCheckSeqRef.current;
       if (!user) {
         if (!active) return;
         setAuthUser(null);
+        setIsOwner(false);
+        setStudioState((prev) => ({ ...prev, open: false }));
+        setQuickImageEditor(null);
+        setAuthReady(true);
+        return;
+      }
+
+      // A valid Google session is not sufficient for owner privileges.
+      // Keep the user signed in so /admin/login can enroll the first TOTP factor,
+      // but fail closed until Firebase reports an enrolled second factor.
+      if (!(await hasVerifiedMfaSignIn(user))) {
+        if (!active || seq !== authCheckSeqRef.current) return;
+        setAuthUser(user);
         setIsOwner(false);
         setStudioState((prev) => ({ ...prev, open: false }));
         setQuickImageEditor(null);
@@ -396,9 +410,10 @@ export default function App() {
           return;
         }
         if (accessStatus !== 'authorized') {
-          await signOut(auth);
-          if (!active || seq !== authCheckSeqRef.current) return;
-          setAuthUser(null);
+          // A signed-in learner is not an administrator. Preserve the Firebase
+          // session for student registration while keeping every owner capability
+          // disabled unless the server-verified owner check succeeds.
+          setAuthUser(user);
           setIsOwner(false);
           setStudioState((prev) => ({ ...prev, open: false }));
           setQuickImageEditor(null);

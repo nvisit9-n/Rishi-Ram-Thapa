@@ -133,9 +133,13 @@ export const CONTACT_RATE_LIMIT_POLICIES: {
 export const QUIZ_GRADE_RATE_LIMIT_POLICIES: {
   ipMinute: RateLimitPolicy;
   ipHourly: RateLimitPolicy;
+  uidMinute: RateLimitPolicy;
+  uidHourly: RateLimitPolicy;
 } = {
   ipMinute: { scope: 'quiz_grade_min', maxRequests: 20, windowMs: 60_000 },
   ipHourly: { scope: 'quiz_grade_hour', maxRequests: 240, windowMs: 3_600_000 },
+  uidMinute: { scope: 'quiz_grade_uid_min', maxRequests: 20, windowMs: 60_000 },
+  uidHourly: { scope: 'quiz_grade_uid_hour', maxRequests: 240, windowMs: 3_600_000 },
 };
 
 export const ADMIN_AUDIT_RATE_LIMIT_POLICY: RateLimitPolicy = {

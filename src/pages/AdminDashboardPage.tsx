@@ -73,6 +73,7 @@ import { getSafeExternalUrl, getSafeMailtoUrl } from '../utils/url';
 import type { EditorTab } from '../components/ContentStudioModal';
 import { AdminAnalyticsPanel } from '../components/AdminAnalyticsPanel';
 import { AdminSecurityBackupPanel } from '../components/AdminSecurityBackupPanel';
+import { AdminQuizRecordsPanel } from '../components/AdminQuizRecordsPanel';
 
 export type AdminTabKey =
   | 'overview'
@@ -84,6 +85,7 @@ export type AdminTabKey =
   | 'portfolio'
   | 'resources'
   | 'mcqs'
+  | 'student-mcq'
   | 'messages'
   | 'settings';
 
@@ -123,6 +125,7 @@ const TABS: {
   { key: 'portfolio', label: 'Portfolio', group: 'Content', icon: Briefcase },
   { key: 'resources', label: 'Resources', group: 'Content', icon: Upload },
   { key: 'mcqs', label: 'MCQ Bank', group: 'Content', icon: HelpCircle },
+  { key: 'student-mcq', label: 'Student & Results', group: 'Workspace', icon: Database },
   { key: 'messages', label: 'Messages', group: 'Workspace', icon: Mail },
   { key: 'analytics', label: 'Visitor Analytics', group: 'System', icon: BarChart3 },
   { key: 'backup', label: 'Backup & Restore', group: 'System', icon: HardDriveDownload },
@@ -1896,6 +1899,8 @@ export function AdminDashboardPage({
             </div>
           </div>
         )}
+
+        {activeTab === 'student-mcq' && <AdminQuizRecordsPanel />}
 
         {/* TAB: MESSAGES INBOX */}
         {activeTab === 'messages' && (

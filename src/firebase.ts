@@ -194,6 +194,19 @@ export interface FirebaseSecurityPosture {
   databaseId: string;
 }
 
+export async function hasVerifiedMfaSignIn(user: User | null): Promise<boolean> {
+  if (!user) return false;
+  try {
+    const tokenResult = await user.getIdTokenResult(true);
+    const firebaseClaim = tokenResult.claims.firebase;
+    if (!firebaseClaim || typeof firebaseClaim !== 'object') return false;
+    const secondFactor = (firebaseClaim as Record<string, unknown>).sign_in_second_factor;
+    return secondFactor === 'totp';
+  } catch {
+    return false;
+  }
+}
+
 export function getFirebaseSecurityPosture(user: User | null): FirebaseSecurityPosture {
   let mfaEnrolledCount = 0;
   if (user) {

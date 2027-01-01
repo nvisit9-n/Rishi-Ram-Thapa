@@ -5,7 +5,7 @@ rules_version = '2';
 //   Database: (default)
 //
 // Differences vs production firestore.rules:
-//   - Tightens /mcqs/{mcqId} reads (get & list) to owner-only (nvisit9@gmail.com)
+//   - Requires TOTP second factor for owner access; tightens /mcqs/{mcqId} reads to owner-only
 //   - Adds split /mcq_public/{mcqId} (public read ONLY published, NO correctIndex/explanation)
 //   - Adds split /mcq_answers/{mcqId} (STRICT owner/server-only answer keys)
 //   - Enforces explicit MIME allowlist + dataUrl prefix match on /portfolio_media/{mediaId}
@@ -42,7 +42,8 @@ service cloud.firestore {
     function isOwner() {
       return isSignedIn()
         && request.auth.token.email == 'nvisit9@gmail.com'
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_second_factor == 'totp';
     }
 
     function isValidOwnerUidField(data) {
@@ -688,6 +689,17 @@ service cloud.firestore {
       allow get: if isOwner() && isValidId(logId);
       allow list: if isOwner();
       allow create, update, delete: if false;
+    }
+
+    // 10b. Student profiles and quiz attempts are server-managed only.
+    // Authenticated student data is read/written through verified API routes;
+    // no browser client may enumerate student PII or alter/publish scores.
+    match /quiz_students/{studentUid} {
+      allow read, write: if false;
+    }
+
+    match /quiz_attempts/{attemptId} {
+      allow read, write: if false;
     }
 
     // 11. Server-Only Rate Limit & Contact Deduplication Stores (Zero client access)
