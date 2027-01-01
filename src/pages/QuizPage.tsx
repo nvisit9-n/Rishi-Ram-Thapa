@@ -92,7 +92,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
   const startQuiz = () => {
     const chosen = candidatePool.slice(
       0,
-      questionLimit === 0 ? candidatePool.length : questionLimit
+      Math.min(questionLimit === 0 ? candidatePool.length : questionLimit, 100)
     );
     if (chosen.length === 0) return;
     setSessionQuestions(chosen);
