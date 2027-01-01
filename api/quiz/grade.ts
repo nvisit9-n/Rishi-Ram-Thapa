@@ -169,6 +169,17 @@ export default async function handler(
     return;
   }
 
+  const attemptId = typeof body.attemptId === 'string' && /^[a-f0-9-]{36}$/i.test(body.attemptId)
+    ? body.attemptId
+    : '';
+  const attemptTotal = typeof body.attemptTotal === 'number' && Number.isInteger(body.attemptTotal)
+    ? Math.min(100, Math.max(1, body.attemptTotal))
+    : 0;
+  if (!attemptId || !attemptTotal) {
+    sendJson(res, 400, { ok: false, error: 'A valid quiz session is required.', requestId });
+    return;
+  }
+
   const parsed = parseGradeSubmissions(body);
   if (!parsed.ok) {
     sendJson(res, 400, {
@@ -240,30 +251,51 @@ export default async function handler(
       return;
     }
 
-    // Keep an immutable server-side daily submission record; never trust a client date.
+    // Accumulate per-question grading into one immutable daily quiz attempt.
     const submittedAt = new Date();
     const dayKey = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Kathmandu', year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(submittedAt);
-    await db.collection('quiz_attempts').add({
-      uid: authResult.identity.uid,
-      dayKey,
-      submittedAt: submittedAt.toISOString(),
-      results: graded.summary.results.map((item) => ({
-        questionId: item.questionId,
-        selectedIndex: item.selectedIndex,
-        correct: item.correct,
-      })),
-      score: graded.summary.score,
-      total: graded.summary.total,
-      accuracyPct: graded.summary.accuracyPct,
-      publicationStatus: 'unpublished',
-      publishedAt: null,
+    const attemptRef = db.collection('quiz_attempts').doc(`${authResult.identity.uid}_${attemptId}`);
+    const currentResults = graded.summary.results.map((item) => ({
+      questionId: item.questionId,
+      selectedIndex: item.selectedIndex,
+      correct: item.correct,
+    }));
+    const attemptSummary = await db.runTransaction(async (transaction) => {
+      const existingSnap = await transaction.get(attemptRef);
+      const existing = existingSnap.exists ? (existingSnap.data() as Record<string, unknown>) : {};
+      const existingResults = existing.resultsByQuestion && typeof existing.resultsByQuestion === 'object'
+        ? existing.resultsByQuestion as Record<string, { correct?: boolean; questionId?: string; selectedIndex?: number }>
+        : {};
+      const nextResults = { ...existingResults };
+      for (const item of currentResults) nextResults[item.questionId] = item;
+      const entries = Object.values(nextResults);
+      const score = entries.filter((item) => item.correct === true).length;
+      const total = entries.length;
+      const complete = total >= attemptTotal;
+      const record = {
+        uid: authResult.identity!.uid,
+        dayKey: existing.dayKey || dayKey,
+        submittedAt: existing.submittedAt || submittedAt.toISOString(),
+        updatedAt: submittedAt.toISOString(),
+        resultsByQuestion: nextResults,
+        score,
+        total,
+        expectedTotal: attemptTotal,
+        accuracyPct: total ? Math.round((score / total) * 100) : 0,
+        complete,
+        publicationStatus: complete ? (existing.publicationStatus || 'unpublished') : 'unpublished',
+        publishedAt: complete ? (existing.publishedAt || null) : null,
+      };
+      transaction.set(attemptRef, record, { merge: true });
+      return { score, total, accuracyPct: record.accuracyPct, complete };
     });
 
     sendJson(res, 200, {
       ok: true,
       ...graded.summary,
+      attempt: attemptSummary,
       requestId,
     });
   } catch (err) {
