@@ -58,6 +58,29 @@ export default async function handler(
     return;
   }
 
+  // A completed student profile is mandatory before any answer key is read.
+  try {
+    const studentSnap = await db.collection('quiz_students').doc(authResult.identity.uid).get();
+    const student = studentSnap.data() as Record<string, unknown> | undefined;
+    if (!studentSnap.exists || student?.profileComplete !== true) {
+      sendJson(res, 403, {
+        ok: false,
+        error: 'Please complete your student details before attempting MCQs.',
+        code: 'STUDENT_PROFILE_REQUIRED',
+        requestId,
+      });
+      return;
+    }
+  } catch (err) {
+    const diag = classifyFirestoreError(err);
+    logServerEvent('error', 'quiz_student_profile_check_failed', {
+      requestId, errorCode: diag.errorCode, errorCategory: diag.errorCategory,
+      databaseMode: diag.databaseMode,
+    });
+    sendJson(res, 503, { ok: false, error: 'Unable to verify student registration.', requestId });
+    return;
+  }
+
   const appCheck = await verifyOptionalAppCheck(req);
   if (!appCheck.ok) {
     sendJson(res, 403, {
@@ -216,6 +239,27 @@ export default async function handler(
       });
       return;
     }
+
+    // Keep an immutable server-side daily submission record; never trust a client date.
+    const submittedAt = new Date();
+    const dayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kathmandu', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(submittedAt);
+    await db.collection('quiz_attempts').add({
+      uid: authResult.identity.uid,
+      dayKey,
+      submittedAt: submittedAt.toISOString(),
+      results: graded.summary.results.map((item) => ({
+        questionId: item.questionId,
+        selectedIndex: item.selectedIndex,
+        correct: item.correct,
+      })),
+      score: graded.summary.score,
+      total: graded.summary.total,
+      accuracyPct: graded.summary.accuracyPct,
+      publicationStatus: 'unpublished',
+      publishedAt: null,
+    });
 
     sendJson(res, 200, {
       ok: true,
