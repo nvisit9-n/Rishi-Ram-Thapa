@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { verifyOptionalAppCheck, verifyOwnerRequest } from '../_lib/auth.js';
 import { classifyFirestoreError, getAdminFirestore } from '../_lib/firebaseAdmin.js';
-import { FieldValue } from 'firebase-admin/firestore';
+import { writeServerAuditLog } from '../_lib/auditLog.js';
 import {
   BodyParseError, getCorrelationId, getQueryParam, handleCorsAndMethod, parseJsonBody, sendJson,
   type ApiRequestLike, type VercelNodeResponse,
@@ -41,7 +41,7 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
     const snap = await ref.get();
     if (!snap.exists || snap.data()?.complete !== true) { sendJson(res, 404, { ok: false, error: 'Completed quiz record not found.', requestId }); return; }
     await ref.update({ publicationStatus: publish ? 'published' : 'unpublished', publishedAt: publish ? FieldValue.serverTimestamp() : null, publishedBy: owner.identity.uid, publicationUpdatedAt: FieldValue.serverTimestamp() });
-    await db.collection('admin_audit_logs').add({ action: publish ? 'quiz_result_published' : 'quiz_result_unpublished', target: recordId, actorUid: owner.identity.uid, actorEmail: owner.identity.email, source: 'server', createdAt: FieldValue.serverTimestamp(), createdAtIso: new Date().toISOString(), correlationId: requestId, status: 'PASS' });
+    await writeServerAuditLog(db, { action: publish ? 'quiz_result_published' : 'quiz_result_unpublished', target: recordId, status: 'PASS', correlationId: requestId, identity: owner.identity, source: 'server' });
     sendJson(res, 200, { ok: true, recordId, publicationStatus: publish ? 'published' : 'unpublished', requestId });
   } catch (error) {
     const diag = classifyFirestoreError(error);
