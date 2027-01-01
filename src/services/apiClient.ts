@@ -413,3 +413,37 @@ export async function saveQuizStudentProfile(profile: Omit<QuizStudentProfile, '
     return { ok: false, status: 0, error: 'Unable to reach student registration service.' };
   }
 }
+
+
+export interface AdminQuizRecord {
+  id: string; dayKey: string; submittedAt: string; score: number; total: number;
+  accuracyPct: number; publicationStatus: 'published' | 'unpublished';
+  student: { fullName: string; mobile: string; email: string; province: string; district: string; municipality: string };
+}
+
+export async function fetchAdminQuizRecords(date = ''): Promise<{ ok: true; records: AdminQuizRecord[] } | ApiErrorResult> {
+  if (!auth.currentUser) return { ok: false, status: 401, error: 'Owner authentication required.' };
+  try {
+    const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
+    const res = await fetch(`/api/admin/quiz-records${suffix}`, {
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true }),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true || !Array.isArray(data.records)) return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to load quiz records.' };
+    return { ok: true, records: data.records as AdminQuizRecord[] };
+  } catch { return { ok: false, status: 0, error: 'Unable to reach quiz records service.' }; }
+}
+
+export async function setQuizRecordPublished(recordId: string, publish: boolean): Promise<{ ok: true } | ApiErrorResult> {
+  if (!auth.currentUser) return { ok: false, status: 401, error: 'Owner authentication required.' };
+  try {
+    const res = await fetch('/api/admin/quiz-records', {
+      method: 'POST',
+      headers: await buildApiHeaders({ includeAuth: true, forceRefreshAuth: true, includeAppCheck: true, hasJsonBody: true }),
+      body: JSON.stringify({ recordId, publish }),
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok || data.ok !== true) return { ok: false, status: res.status, error: typeof data.error === 'string' ? data.error : 'Unable to update result publication.' };
+    return { ok: true };
+  } catch { return { ok: false, status: 0, error: 'Unable to reach quiz records service.' }; }
+}
