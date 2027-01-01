@@ -410,9 +410,10 @@ export default function App() {
           return;
         }
         if (accessStatus !== 'authorized') {
-          await signOut(auth);
-          if (!active || seq !== authCheckSeqRef.current) return;
-          setAuthUser(null);
+          // A signed-in learner is not an administrator. Preserve the Firebase
+          // session for student registration while keeping every owner capability
+          // disabled unless the server-verified owner check succeeds.
+          setAuthUser(user);
           setIsOwner(false);
           setStudioState((prev) => ({ ...prev, open: false }));
           setQuickImageEditor(null);
