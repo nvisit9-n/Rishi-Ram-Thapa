@@ -16,6 +16,7 @@ import { ServerQuizGradeItem, gradeQuizAnswersOnServer } from '../services/apiCl
 import { usePageSeo } from '../utils/seo';
 import { PageBreadcrumbs } from '../components/PageBreadcrumbs';
 import { QuizStudentRegistration } from '../components/QuizStudentRegistration';
+import { StudentPublishedResults } from '../components/StudentPublishedResults';
 
 interface QuizPageProps {
   questions: (PublicMcqQuestion | McqQuestion)[];
@@ -216,6 +217,7 @@ export function QuizPage({ questions, isOwner, onManageMcqs }: QuizPageProps) {
 
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-12 space-y-8">
         {!studentRegistered && <QuizStudentRegistration onReady={handleStudentReady} />}
+        {studentRegistered && <StudentPublishedResults />}
         {studentRegistered && phase === 'setup' && (
           <div
             style={{ borderRadius: 'var(--radius-card)' }}
