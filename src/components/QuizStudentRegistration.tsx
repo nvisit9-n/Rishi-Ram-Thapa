@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../firebase';
 import { fetchQuizStudentProfile, saveQuizStudentProfile, QuizStudentProfile } from '../services/apiClient';
 
@@ -9,14 +10,22 @@ export function QuizStudentRegistration({ onReady }: { onReady: (profile: QuizSt
   const [form, setForm] = useState({ fullName: auth.currentUser?.displayName || '', mobile: '', email: auth.currentUser?.email || '', province: '', district: '', municipality: '' });
   useEffect(() => {
     let active = true;
-    if (!auth.currentUser) { setLoading(false); return () => { active = false; }; }
-    void fetchQuizStudentProfile().then((result) => {
-      if (!active) return;
-      if (result.ok && result.profile?.profileComplete) onReady(result.profile);
-      else if (!result.ok && result.status !== 401) setError(result.error);
-      setLoading(false);
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user) { setLoading(false); return; }
+      setForm((prev) => ({
+        ...prev,
+        fullName: prev.fullName || user.displayName || '',
+        email: prev.email || user.email || '',
+      }));
+      setLoading(true);
+      void fetchQuizStudentProfile().then((result) => {
+        if (!active) return;
+        if (result.ok && result.profile?.profileComplete) onReady(result.profile);
+        else if (!result.ok && result.status !== 401) setError(result.error);
+        setLoading(false);
+      });
     });
-    return () => { active = false; };
+    return () => { active = false; unsubscribe(); };
   }, [onReady]);
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setSaving(true); setError('');
