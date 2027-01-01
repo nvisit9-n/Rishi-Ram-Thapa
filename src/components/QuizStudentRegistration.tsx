@@ -208,7 +208,7 @@ export function QuizStudentRegistration({ onReady }: { onReady: (profile: QuizSt
       {isPhoneFactor && !phoneVerificationId && <button type="button" disabled={mfaBusy} onClick={() => void sendPhoneCode()} className="w-full px-4 py-2.5 rounded-md bg-[var(--brand-accent)] text-white text-sm font-semibold disabled:opacity-60">{mfaBusy ? 'SMS पठाउँदै…' : 'Send SMS verification code'}</button>}
       {(isTotpFactor || (isPhoneFactor && phoneVerificationId)) && <div className="space-y-3">
         {isPhoneFactor && <p className="text-xs text-[#64748B]">दर्ता गरिएको phone मा आएको code राख्नुहोस्।</p>}
-        <label className="block text-xs font-semibold">६-अङ्कको verification code<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\\D/g, '').slice(0, 6))} className="mt-1.5 w-full rounded-md border bg-white dark:bg-[#071021] px-3 py-2.5 text-sm" /></label>
+        <label className="block text-xs font-semibold">६-अङ्कको verification code<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))} className="mt-1.5 w-full rounded-md border bg-white dark:bg-[#071021] px-3 py-2.5 text-sm" /></label>
         <button type="button" disabled={mfaBusy || verificationCode.trim().length !== 6} onClick={() => void verifySecondFactor()} className="w-full px-4 py-2.5 rounded-md bg-[var(--brand-accent)] text-white text-sm font-semibold disabled:opacity-60">{mfaBusy ? 'जाँच हुँदैछ…' : 'Verify & continue'}</button>
       </div>}
       <div id="student-mfa-recaptcha" />
