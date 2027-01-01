@@ -691,6 +691,17 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // 10b. Student profiles and quiz attempts are server-managed only.
+    // Authenticated student data is read/written through verified API routes;
+    // no browser client may enumerate student PII or alter/publish scores.
+    match /quiz_students/{studentUid} {
+      allow read, write: if false;
+    }
+
+    match /quiz_attempts/{attemptId} {
+      allow read, write: if false;
+    }
+
     // 11. Server-Only Rate Limit & Contact Deduplication Stores (Zero client access)
     match /rate_limits/{limitId} {
       allow read, write: if false;
