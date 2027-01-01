@@ -12,8 +12,8 @@ export default async function handler(req: ApiRequestLike & Partial<IncomingMess
   const db = getAdminFirestore();
   if (!db) { sendJson(res, 503, { ok: false, error: 'Results are temporarily unavailable.', requestId }); return; }
   try {
-    const snap = await db.collection('quiz_attempts').where('uid', '==', auth.identity.uid).where('publicationStatus', '==', 'published').orderBy('submittedAt', 'desc').limit(100).get();
-    const results = snap.docs.map((doc) => { const raw = doc.data(); return { id: doc.id, dayKey: raw.dayKey, submittedAt: raw.submittedAt, score: raw.score, total: raw.total, accuracyPct: raw.accuracyPct, publishedAt: raw.publishedAt || null }; });
+    const snap = await db.collection('quiz_attempts').orderBy('submittedAt', 'desc').limit(200).get();
+    const results = snap.docs.filter((doc) => doc.data().uid === auth.identity!.uid && doc.data().complete === true && doc.data().publicationStatus === 'published').slice(0, 100).map((doc) => { const raw = doc.data(); return { id: doc.id, dayKey: raw.dayKey, submittedAt: raw.submittedAt, score: raw.score, total: raw.total, accuracyPct: raw.accuracyPct, publishedAt: raw.publishedAt || null }; });
     sendJson(res, 200, { ok: true, results, requestId });
   } catch (error) { const diag = classifyFirestoreError(error); sendJson(res, 500, { ok: false, error: 'Unable to load published results.', code: diag.errorCategory, requestId }); }
 }
